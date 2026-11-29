@@ -507,6 +507,8 @@ export type HeadToHeadRow = {
   shotsHitBy: number;
   missileHitsBy: number;
   gamesCount: number;
+  /** Games the main player's team won (draws count as games, not wins). */
+  wins: number;
 };
 
 export async function getPlayerHeadToHead(
@@ -517,6 +519,7 @@ export async function getPlayerHeadToHead(
   const tgtSc = alias(sm5Scorecard, "tgt_sc");
   const rev = alias(sm5GamePlayerInteraction, "rev");
   const tgtPlayer = alias(player, "tgt_player");
+  const mainTeam = alias(sm5GameTeam, "main_team");
 
   const rows = await db
     .select({
@@ -531,10 +534,12 @@ export async function getPlayerHeadToHead(
       shotsHitBy: sql<number>`SUM(COALESCE(${rev.shotsHit}, 0))::int`,
       missileHitsBy: sql<number>`SUM(COALESCE(${rev.missileHits}, 0))::int`,
       gamesCount: sql<number>`COUNT(DISTINCT ${sm5GamePlayerInteraction.gameId})::int`,
+      wins: sql<number>`COUNT(DISTINCT ${sm5GamePlayerInteraction.gameId}) FILTER (WHERE ${mainTeam.result} = 'win')::int`,
     })
     .from(sm5GamePlayerInteraction)
     .innerJoin(mainSc, eq(sm5GamePlayerInteraction.scorecardId, mainSc.id))
     .innerJoin(tgtSc, eq(sm5GamePlayerInteraction.targetScorecardId, tgtSc.id))
+    .innerJoin(mainTeam, eq(mainSc.teamId, mainTeam.id))
     .innerJoin(game, eq(sm5GamePlayerInteraction.gameId, game.id))
     .innerJoin(tgtPlayer, eq(tgtSc.playerId, tgtPlayer.id))
     .leftJoin(
@@ -567,6 +572,7 @@ export async function getPlayerHeadToHead(
     shotsHitBy: r.shotsHitBy,
     missileHitsBy: r.missileHitsBy,
     gamesCount: r.gamesCount,
+    wins: r.wins,
   }));
 }
 

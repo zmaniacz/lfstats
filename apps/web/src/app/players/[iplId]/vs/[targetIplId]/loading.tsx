@@ -22,7 +22,7 @@ export default function HeadToHeadGamesLoading() {
           <Skeleton className="h-5 w-24" />
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-4">
+          <div className="flex flex-wrap gap-x-10 gap-y-4">
             {Array.from({ length: 7 }, (_, i) => (
               <div key={i} className="space-y-1">
                 <Skeleton className="h-3 w-16" />
