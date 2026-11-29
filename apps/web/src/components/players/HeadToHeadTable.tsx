@@ -5,7 +5,8 @@
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
-import { ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { ArrowUp, ArrowDown, ArrowUpDown, ChevronRight } from "lucide-react";
 import type { HeadToHeadRow } from "@lfstats/db";
 import {
   Table,
@@ -20,6 +21,10 @@ import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { formatRatio } from "@/lib/format";
 import { POSITIONS } from "@/lib/positions";
+import { headToHeadParams } from "@/lib/head-to-head";
+
+// Scope params forwarded to the games page so its list matches this table's scope.
+const SCOPE_PARAMS = ["scope", "center", "competition", "from", "to"];
 
 const PAGE_SIZE = 15;
 
@@ -106,7 +111,14 @@ function SortableHead({
   );
 }
 
-export function HeadToHeadTable({ rows }: { rows: HeadToHeadRow[] }) {
+export function HeadToHeadTable({
+  rows,
+  playerIplId,
+}: {
+  rows: HeadToHeadRow[];
+  playerIplId: string;
+}) {
+  const searchParams = useSearchParams();
   const [relationship, setRelationship] = useState<Relationship>("opponent");
   const [mainPositions, setMainPositions] = useState<string[]>(ALL_POSITIONS);
   const [targetPositions, setTargetPositions] = useState<string[]>(ALL_POSITIONS);
@@ -186,6 +198,23 @@ export function HeadToHeadTable({ rows }: { rows: HeadToHeadRow[] }) {
       return sort.dir === "asc" ? cmp : -cmp;
     });
   }, [searched, sort]);
+
+  // Query string for "See games" links: the current scope plus this table's filters.
+  const gamesQuery = useMemo(() => {
+    const params = new URLSearchParams();
+    for (const key of SCOPE_PARAMS) {
+      const value = searchParams.get(key);
+      if (value) params.set(key, value);
+    }
+    const h2h = headToHeadParams({
+      relationship,
+      mainPositions: mainPositions.map(Number).sort((a, b) => a - b),
+      targetPositions: targetPositions.map(Number).sort((a, b) => a - b),
+    });
+    for (const [key, value] of Object.entries(h2h)) params.set(key, value);
+    const qs = params.toString();
+    return qs ? `?${qs}` : "";
+  }, [searchParams, relationship, mainPositions, targetPositions]);
 
   const totalPages = Math.ceil(sorted.length / PAGE_SIZE);
   const pageRows = sorted.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -294,6 +323,9 @@ export function HeadToHeadTable({ rows }: { rows: HeadToHeadRow[] }) {
             <SortableHead column="gamesPlayed" sort={sort} onSort={handleSort}>
               Games
             </SortableHead>
+            <TableHead>
+              <span className="sr-only">See games</span>
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -318,11 +350,21 @@ export function HeadToHeadTable({ rows }: { rows: HeadToHeadRow[] }) {
                 {formatRatio(row.missileHits, row.missileHitsBy)}
               </TableCell>
               <TableCell className="tabular-nums">{row.gamesPlayed}</TableCell>
+              <TableCell className="text-right">
+                <Button variant="ghost" size="sm" asChild>
+                  <Link
+                    href={`/players/${playerIplId}/vs/${row.targetIplId.replace(/^#/, "")}${gamesQuery}`}
+                  >
+                    See games
+                    <ChevronRight className="h-3 w-3" />
+                  </Link>
+                </Button>
+              </TableCell>
             </TableRow>
           ))}
           {pageRows.length === 0 && (
             <TableRow>
-              <TableCell colSpan={8} className="text-center text-muted-foreground py-8">
+              <TableCell colSpan={9} className="text-center text-muted-foreground py-8">
                 No players match the current filters.
               </TableCell>
             </TableRow>

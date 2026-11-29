@@ -30,10 +30,13 @@ import { buildStatSeries } from "@/lib/player-stat-series";
 
 export async function PlayerDetailContent({
   playerId,
+  playerIplId,
   scopeFilter,
   mvpModel,
 }: {
   playerId: string;
+  /** The player's IPL id without the leading `#`, for building profile URLs. */
+  playerIplId: string;
   scopeFilter: GameScopeFilter;
   mvpModel?: MvpModelRef | null;
 }) {
@@ -184,7 +187,7 @@ export async function PlayerDetailContent({
         </div>
       }
       gamesContent={<PlayerGamesTable games={gameLog} />}
-      headToHeadContent={<HeadToHeadTable rows={headToHeadRows} />}
+      headToHeadContent={<HeadToHeadTable rows={headToHeadRows} playerIplId={playerIplId} />}
     />
   );
 }
