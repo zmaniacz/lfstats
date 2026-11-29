@@ -19,7 +19,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { formatRatio } from "@/lib/format";
+import { formatRatio, formatWinRate } from "@/lib/format";
 import { POSITIONS } from "@/lib/positions";
 import { headToHeadParams } from "@/lib/head-to-head";
 
@@ -40,7 +40,8 @@ type SortColumn =
   | "missiled"
   | "missiledBy"
   | "missileRatio"
-  | "gamesPlayed";
+  | "gamesPlayed"
+  | "winRate";
 
 type SortState = { column: SortColumn; dir: "asc" | "desc" };
 
@@ -53,6 +54,7 @@ type AggregatedRow = {
   missileHits: number;
   missileHitsBy: number;
   gamesPlayed: number;
+  wins: number;
 };
 
 function getSortValue(row: AggregatedRow, col: SortColumn): string | number {
@@ -81,6 +83,8 @@ function getSortValue(row: AggregatedRow, col: SortColumn): string | number {
         : row.missileHits / row.missileHitsBy;
     case "gamesPlayed":
       return row.gamesPlayed;
+    case "winRate":
+      return row.gamesPlayed === 0 ? -1 : row.wins / row.gamesPlayed;
   }
 }
 
@@ -126,6 +130,10 @@ export function HeadToHeadTable({
   const [sort, setSort] = useState<SortState>({ column: "shot", dir: "desc" });
   const [page, setPage] = useState(1);
 
+  // Win rate only reads cleanly against opponents: as teammates it is just the shared
+  // team's record, and "all" would blend the two.
+  const showWinRate = relationship === "opponent";
+
   const hasActiveFilters =
     relationship !== "opponent" ||
     mainPositions.length < ALL_POSITIONS.length ||
@@ -165,6 +173,7 @@ export function HeadToHeadTable({
         existing.missileHits += row.missileHits;
         existing.missileHitsBy += row.missileHitsBy;
         existing.gamesPlayed += row.gamesCount;
+        existing.wins += row.wins;
       } else {
         byTarget.set(row.targetPlayerId, {
           targetPlayerId: row.targetPlayerId,
@@ -175,6 +184,7 @@ export function HeadToHeadTable({
           missileHits: row.missileHits,
           missileHitsBy: row.missileHitsBy,
           gamesPlayed: row.gamesCount,
+          wins: row.wins,
         });
       }
     }
@@ -232,6 +242,11 @@ export function HeadToHeadTable({
           onValueChange={(v) => {
             if (v) {
               setRelationship(v as Relationship);
+              if (v !== "opponent") {
+                setSort((prev) =>
+                  prev.column === "winRate" ? { column: "shot", dir: "desc" } : prev,
+                );
+              }
               setPage(1);
             }
           }}
@@ -323,6 +338,11 @@ export function HeadToHeadTable({
             <SortableHead column="gamesPlayed" sort={sort} onSort={handleSort}>
               Games
             </SortableHead>
+            {showWinRate && (
+              <SortableHead column="winRate" sort={sort} onSort={handleSort}>
+                Win Rate
+              </SortableHead>
+            )}
             <TableHead>
               <span className="sr-only">See games</span>
             </TableHead>
@@ -350,6 +370,11 @@ export function HeadToHeadTable({
                 {formatRatio(row.missileHits, row.missileHitsBy)}
               </TableCell>
               <TableCell className="tabular-nums">{row.gamesPlayed}</TableCell>
+              {showWinRate && (
+                <TableCell className="tabular-nums whitespace-nowrap">
+                  {formatWinRate(row.wins, row.gamesPlayed)}
+                </TableCell>
+              )}
               <TableCell className="text-right">
                 <Button variant="ghost" size="sm" asChild>
                   <Link
@@ -364,7 +389,10 @@ export function HeadToHeadTable({
           ))}
           {pageRows.length === 0 && (
             <TableRow>
-              <TableCell colSpan={9} className="text-center text-muted-foreground py-8">
+              <TableCell
+                colSpan={showWinRate ? 10 : 9}
+                className="text-center text-muted-foreground py-8"
+              >
                 No players match the current filters.
               </TableCell>
             </TableRow>

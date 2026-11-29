@@ -17,7 +17,13 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { formatDateTime, formatGameName, formatRatio, formatScore } from "@/lib/format";
+import {
+  formatDateTime,
+  formatGameName,
+  formatRatio,
+  formatScore,
+  formatWinRate,
+} from "@/lib/format";
 import { getTeamColor } from "@/lib/team-colors";
 import { POSITIONS } from "@/lib/positions";
 
@@ -256,7 +262,14 @@ export function HeadToHeadGamesTable({
   );
 }
 
-export function HeadToHeadTotals({ games }: { games: HeadToHeadGameRow[] }) {
+export function HeadToHeadTotals({
+  games,
+  showWinRate,
+}: {
+  games: HeadToHeadGameRow[];
+  /** Only meaningful when every game is against the target as an opponent. */
+  showWinRate: boolean;
+}) {
   const t = games.reduce(
     (acc, g) => ({
       shot: acc.shot + g.shotsHit,
@@ -275,8 +288,12 @@ export function HeadToHeadTotals({ games }: { games: HeadToHeadGameRow[] }) {
     ["Missiled By", String(t.missiledBy)],
     ["Missile Ratio", formatRatio(t.missiled, t.missiledBy)],
   ];
+  if (showWinRate) {
+    const wins = games.filter((g) => g.mainResult === "win").length;
+    items.splice(1, 0, ["Win Rate", formatWinRate(wins, games.length)]);
+  }
   return (
-    <dl className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-4">
+    <dl className="flex flex-wrap gap-x-10 gap-y-4">
       {items.map(([label, value]) => (
         <div key={label}>
           <dt className="text-xs text-muted-foreground">{label}</dt>

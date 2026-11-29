@@ -136,7 +136,7 @@ export default async function HeadToHeadGamesPage({
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <HeadToHeadTotals games={games} />
+          <HeadToHeadTotals games={games} showWinRate={filter.relationship === "opponent"} />
         </CardContent>
       </Card>
 
