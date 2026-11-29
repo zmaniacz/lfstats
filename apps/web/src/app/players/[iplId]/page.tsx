@@ -204,6 +204,7 @@ export default async function PlayerDetailPage({
             <MvpModelNotice model={mvpModel} />
             <PlayerDetailContent
               playerId={playerDetail.id}
+              playerIplId={iplIdForUrl}
               scopeFilter={toGameScopeFilter(ctx)}
               mvpModel={mvpModel}
             />

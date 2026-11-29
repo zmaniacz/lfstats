@@ -569,3 +569,158 @@ export async function getPlayerHeadToHead(
     gamesCount: r.gamesCount,
   }));
 }
+
+export type HeadToHeadRelationship = "opponent" | "team" | "all";
+
+export type HeadToHeadGameFilter = {
+  relationship: HeadToHeadRelationship;
+  /** Positions (1–5) the main player played; empty or omitted = any. */
+  mainPositions?: number[];
+  /** Positions (1–5) the target player played; empty or omitted = any. */
+  targetPositions?: number[];
+};
+
+export type HeadToHeadGameRow = {
+  id: string;
+  gameSlug: string;
+  startTime: Date;
+  description: string | null;
+  outcome: "score" | "elimination" | "draw";
+  centerSlug: string;
+  centerName: string;
+  isSameTeam: boolean;
+  mainPosition: number;
+  mainColourEnum: number;
+  mainResult: string | null;
+  targetCallsign: string;
+  targetPosition: number;
+  targetColourEnum: number;
+  shotsHit: number;
+  missileHits: number;
+  shotsHitBy: number;
+  missileHitsBy: number;
+  teams: GameTeamSummary[];
+};
+
+/**
+ * The games behind one row of the head-to-head table: every game where `playerId`
+ * and `targetPlayerId` met, under the same scope and relationship/position filters.
+ * The joins mirror getPlayerHeadToHead exactly (driven by the main player's
+ * interaction row), so the game count here always matches that row's Games column.
+ */
+export async function getPlayerHeadToHeadGames(
+  playerId: string,
+  targetPlayerId: string,
+  filter: HeadToHeadGameFilter,
+  scopeFilter?: GameScopeFilter,
+): Promise<HeadToHeadGameRow[]> {
+  const mainSc = alias(sm5Scorecard, "main_sc");
+  const tgtSc = alias(sm5Scorecard, "tgt_sc");
+  const mainTeam = alias(sm5GameTeam, "main_team");
+  const tgtTeam = alias(sm5GameTeam, "tgt_team");
+  const rev = alias(sm5GamePlayerInteraction, "rev");
+
+  const conditions = [
+    eq(mainSc.playerId, playerId),
+    eq(tgtSc.playerId, targetPlayerId),
+    ...gameScopeConditions(scopeFilter),
+  ];
+  if (filter.relationship === "opponent") conditions.push(sql`${mainSc.teamId} <> ${tgtSc.teamId}`);
+  if (filter.relationship === "team") conditions.push(eq(mainSc.teamId, tgtSc.teamId));
+  if (filter.mainPositions && filter.mainPositions.length > 0) {
+    conditions.push(inArray(mainSc.position, filter.mainPositions));
+  }
+  if (filter.targetPositions && filter.targetPositions.length > 0) {
+    conditions.push(inArray(tgtSc.position, filter.targetPositions));
+  }
+
+  const rows = await db
+    .select({
+      id: game.id,
+      gameSlug: sql<string>`concat(${center.countryCode}::text, '-', ${center.siteCode}::text, '-', to_char(${game.startTime}, 'YYYYMMDDHH24MISS'))`,
+      startTime: game.startTime,
+      description: game.description,
+      outcome: game.outcome,
+      centerSlug: sql<string>`concat(${center.countryCode}::text, '-', ${center.siteCode}::text)`,
+      centerName: center.name,
+      isSameTeam: sql<boolean>`(${mainSc.teamId} = ${tgtSc.teamId})`,
+      mainPosition: mainSc.position,
+      mainColourEnum: mainTeam.colourEnum,
+      mainResult: mainTeam.result,
+      targetCallsign: tgtSc.callsign,
+      targetPosition: tgtSc.position,
+      targetColourEnum: tgtTeam.colourEnum,
+      shotsHit: sm5GamePlayerInteraction.shotsHit,
+      missileHits: sm5GamePlayerInteraction.missileHits,
+      shotsHitBy: sql<number>`COALESCE(${rev.shotsHit}, 0)::int`,
+      missileHitsBy: sql<number>`COALESCE(${rev.missileHits}, 0)::int`,
+    })
+    .from(sm5GamePlayerInteraction)
+    .innerJoin(mainSc, eq(sm5GamePlayerInteraction.scorecardId, mainSc.id))
+    .innerJoin(tgtSc, eq(sm5GamePlayerInteraction.targetScorecardId, tgtSc.id))
+    .innerJoin(mainTeam, eq(mainSc.teamId, mainTeam.id))
+    .innerJoin(tgtTeam, eq(tgtSc.teamId, tgtTeam.id))
+    .innerJoin(game, eq(sm5GamePlayerInteraction.gameId, game.id))
+    .innerJoin(center, eq(game.centerId, center.id))
+    .leftJoin(
+      rev,
+      and(
+        eq(rev.gameId, sm5GamePlayerInteraction.gameId),
+        eq(rev.scorecardId, sm5GamePlayerInteraction.targetScorecardId),
+        eq(rev.targetScorecardId, sm5GamePlayerInteraction.scorecardId),
+      ),
+    )
+    .where(and(...conditions))
+    .orderBy(desc(game.startTime));
+
+  if (rows.length === 0) return [];
+
+  const gameIds = [...new Set(rows.map((r) => r.id))];
+  const teamRows = await db
+    .select({
+      gameId: sm5GameTeam.gameId,
+      colourEnum: sm5GameTeam.colourEnum,
+      score: sm5GameTeam.score,
+      eliminationBonus: sm5GameTeam.eliminationBonus,
+      penaltyScore: sm5GameTeam.penaltyScore,
+      result: sm5GameTeam.result,
+    })
+    .from(sm5GameTeam)
+    .where(and(inArray(sm5GameTeam.gameId, gameIds), eq(sm5GameTeam.isNeutral, false)))
+    .orderBy(sm5GameTeam.tdfTeamIndex);
+
+  const teamsByGame = new Map<string, GameTeamSummary[]>();
+  for (const team of teamRows) {
+    const list = teamsByGame.get(team.gameId) ?? [];
+    list.push({
+      colourEnum: team.colourEnum,
+      score: team.score,
+      eliminationBonus: team.eliminationBonus,
+      penaltyScore: team.penaltyScore ?? 0,
+      result: team.result,
+    });
+    teamsByGame.set(team.gameId, list);
+  }
+
+  return rows.map((r) => ({
+    id: r.id,
+    gameSlug: r.gameSlug,
+    startTime: r.startTime,
+    description: r.description,
+    outcome: r.outcome as "score" | "elimination" | "draw",
+    centerSlug: r.centerSlug,
+    centerName: r.centerName,
+    isSameTeam: r.isSameTeam,
+    mainPosition: r.mainPosition,
+    mainColourEnum: r.mainColourEnum,
+    mainResult: r.mainResult,
+    targetCallsign: r.targetCallsign,
+    targetPosition: r.targetPosition,
+    targetColourEnum: r.targetColourEnum,
+    shotsHit: r.shotsHit,
+    missileHits: r.missileHits,
+    shotsHitBy: r.shotsHitBy,
+    missileHitsBy: r.missileHitsBy,
+    teams: teamsByGame.get(r.id) ?? [],
+  }));
+}
