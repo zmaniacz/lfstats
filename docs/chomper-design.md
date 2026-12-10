@@ -79,6 +79,8 @@ Steps 1–6b are **shared by both game modes**; the pipeline then branches on mi
 3.  Parse TDF (Phase 1)
         → RejectionError: mark "rejected", move to error bucket, exit
         → ParseError:     mark "failed",   move to error bucket, exit
+                          (a 0-byte or all-blank file fails here as "File is empty"
+                          / "File contains no TDF lines", not "Missing line type 0")
 4.  Validate mission type is 5 (SM5) or 28 (Laserball)
         → if neither: mark "skipped", delete from incoming bucket, exit
 4b. Validate player entities present
