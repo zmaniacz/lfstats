@@ -113,6 +113,28 @@ function looksLikeHtml(buf: Buffer): boolean {
   }
 }
 
+// An empty or blank upload must name itself, not surface as "Missing line type 0".
+{
+  const parseErrorOf = (buf: Buffer): string | null => {
+    try {
+      parseTdf(buf);
+    } catch (err) {
+      if (err instanceof ParseError && !(err instanceof RejectionError)) return err.message;
+    }
+    return null;
+  };
+  const empty = parseErrorOf(Buffer.alloc(0));
+  const blank = parseErrorOf(Buffer.from([0xff, 0xfe, ...Buffer.from("\r\n\r\n", "utf16le")]));
+  if (empty === null || !empty.includes("empty")) {
+    console.error(`FAIL [empty file] got ${JSON.stringify(empty)}`);
+    process.exit(1);
+  }
+  if (blank === null || !blank.includes("no TDF lines")) {
+    console.error(`FAIL [blank file] got ${JSON.stringify(blank)}`);
+    process.exit(1);
+  }
+}
+
 console.log(`Running ingest on ${entries.length} TDF files...\n`);
 
 let passed = 0;

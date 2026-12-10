@@ -43,8 +43,17 @@ export class RejectionError extends ParseError {
 // ---------------------------------------------------------------------------
 
 export function parseTdf(buffer: Buffer): ParsedTdf {
+  // Caught before parsing so the error names the actual problem. Otherwise an empty
+  // upload falls through to "Missing line type 0", which reads like a malformed file.
+  if (buffer.length === 0) {
+    throw new ParseError("File is empty (0 bytes) — the upload contained no data");
+  }
+
   const text = decodeUtf16Le(buffer);
   const lines = text.split("\r\n").filter((l) => l.length > 0);
+  if (lines.length === 0) {
+    throw new ParseError(`File contains no TDF lines (${buffer.length} bytes, all blank)`);
+  }
 
   // Track the most recently seen schema comment per line type
   const schemaColumns = new Map<string, string[]>();

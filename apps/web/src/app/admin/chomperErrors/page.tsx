@@ -17,6 +17,21 @@ import { ArchiveAllButton, ArchiveButton } from "./archive-buttons";
 
 export const metadata: Metadata = { title: "Admin: Chomper Errors" };
 
+/**
+ * AWS console link to a failed job's TDF. Chomper moves every failed or rejected file into
+ * ERROR_BUCKET under its original key, so the key alone locates it. The console (rather than a
+ * presigned URL) needs no extra IAM grant for the web app, and shows the object's size and
+ * metadata as well as offering a download. Null when ERROR_BUCKET isn't configured here.
+ */
+function errorFileConsoleUrl(s3Key: string): string | null {
+  const bucket = process.env.ERROR_BUCKET;
+  if (!bucket) return null;
+  const params = new URLSearchParams({ prefix: s3Key });
+  const region = process.env.AWS_REGION ?? process.env.CHOMPER_AWS_REGION;
+  if (region) params.set("region", region);
+  return `https://s3.console.aws.amazon.com/s3/object/${encodeURIComponent(bucket)}?${params}`;
+}
+
 export default async function ChomperErrorsPage() {
   const session = await auth();
   if (!session) redirect("/");
@@ -50,7 +65,9 @@ export default async function ChomperErrorsPage() {
           <TableBody>
             {jobs.map((job) => (
               <TableRow key={job.id}>
-                <TableCell className="font-mono text-sm">{job.s3Key}</TableCell>
+                <TableCell className="font-mono text-sm">
+                  <S3KeyCell s3Key={job.s3Key} />
+                </TableCell>
                 <TableCell className="whitespace-nowrap text-sm capitalize">{job.status}</TableCell>
                 <TableCell className="whitespace-nowrap text-sm">
                   {job.startedAt.toLocaleString()}
@@ -72,5 +89,21 @@ export default async function ChomperErrorsPage() {
         </Table>
       )}
     </div>
+  );
+}
+
+function S3KeyCell({ s3Key }: { s3Key: string }) {
+  const href = errorFileConsoleUrl(s3Key);
+  if (!href) return s3Key;
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="underline underline-offset-2 hover:text-primary"
+      title="Open in the AWS S3 console"
+    >
+      {s3Key}
+    </a>
   );
 }
