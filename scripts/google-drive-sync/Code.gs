@@ -39,21 +39,38 @@ var PROCESSED_FOLDER_NAME = "_processed";
 // a large backlog drains over several runs instead of dying partway through one.
 var MAX_RUNTIME_MS = 4.5 * 60 * 1000;
 
+// Start of the current execution, for step_() timings.
+var runStartMs_ = 0;
+
+/**
+ * Logs one step of the run with the time since it started. When a Google call hangs,
+ * Apps Script kills the execution with a bare "server error" and no stack trace, so the
+ * last step logged is the only record of which call it was stuck in.
+ */
+function step_(msg) {
+  Logger.log("[+" + ((Date.now() - runStartMs_) / 1000).toFixed(1) + "s] " + msg);
+}
+
 // ─── Entry point (called by time-driven trigger) ───────────────────────────
 
 function syncNewTdfs() {
+  runStartMs_ = Date.now();
+  step_("start");
+
   // The 5-minute trigger can overlap a manual run or a slow previous run. Without this,
   // two executions upload the same files concurrently.
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(10000)) {
-    Logger.log("Another sync is already running — skipping this run");
+    step_("Another sync is already running — skipping this run");
     return;
   }
+  step_("lock acquired");
 
   try {
     runSync_();
   } finally {
     lock.releaseLock();
+    step_("done");
   }
 }
 
@@ -71,6 +88,7 @@ function runSync_() {
   }
 
   var sites = getSites_(props);
+  step_("read properties: " + sites.length + " site(s)");
   var deadline = Date.now() + MAX_RUNTIME_MS;
 
   // All sites share one 6-minute execution, so the order matters. Start one site further
@@ -78,6 +96,7 @@ function runSync_() {
   // can't permanently starve the sites behind it.
   var startAt = Number(props.getProperty("SITE_CURSOR") || 0) % sites.length;
   props.setProperty("SITE_CURSOR", String((startAt + 1) % sites.length));
+  step_("saved SITE_CURSOR");
 
   var uploaded = 0;
   var deferred = 0;
@@ -113,6 +132,7 @@ function runSync_() {
 
 /** Syncs one site's folder tree. Its layout is identical to the single-site original. */
 function syncSite_(site, cfg, deadline) {
+  step_(site.name + ": opening folder");
   var rootFolder = DriveApp.getFolderById(site.folderId);
 
   // Created lazily so an idle sync never touches Drive's folder structure at all.
@@ -123,11 +143,12 @@ function syncSite_(site, cfg, deadline) {
   // Root folder → no prefix (unprefixed files are treated as social games by chomper).
   // Note the S3 key is deliberately NOT namespaced by site: chomper reads the first path
   // segment as a competition slug, and identifies the center from the TDF contents.
-  var result = uploadTdfsFromFolder_(rootFolder, "", cfg, processedRoot, deadline);
+  var result = uploadTdfsFromFolder_(rootFolder, "", cfg, processedRoot, deadline, site.name + "/");
   var uploaded = result.uploaded;
   var deferred = result.deferred;
 
   // Each subfolder → folder name becomes the S3 key prefix (competition slug)
+  step_(site.name + ": listing subfolders");
   var subfolders = rootFolder.getFolders();
   while (subfolders.hasNext()) {
     var subfolder = subfolders.next();
@@ -139,7 +160,7 @@ function syncSite_(site, cfg, deadline) {
       return getOrCreateFolder_(processedRoot(), slug);
     });
 
-    var subResult = uploadTdfsFromFolder_(subfolder, slug, cfg, slugDest, deadline);
+    var subResult = uploadTdfsFromFolder_(subfolder, slug, cfg, slugDest, deadline, site.name + "/" + slug);
     uploaded += subResult.uploaded;
     deferred += subResult.deferred;
   }
@@ -177,8 +198,10 @@ function getSites_(props) {
  * @param getDestFolder  Zero-arg function returning the destination folder, called only
  *                       when there is actually something to move.
  * @param deadline       Epoch ms after which no further uploads are started.
+ * @param label          Where this folder is, for step logging only.
  */
-function uploadTdfsFromFolder_(folder, s3Prefix, cfg, getDestFolder, deadline) {
+function uploadTdfsFromFolder_(folder, s3Prefix, cfg, getDestFolder, deadline, label) {
+  step_(label + ": listing files");
   // Collect first: moving files out of a folder while iterating its own file iterator
   // is not something Drive guarantees, and would silently skip entries.
   var pending = [];
@@ -187,6 +210,7 @@ function uploadTdfsFromFolder_(folder, s3Prefix, cfg, getDestFolder, deadline) {
     var file = files.next();
     if (file.getName().toLowerCase().endsWith(".tdf")) pending.push(file);
   }
+  step_(label + ": " + pending.length + " .tdf file(s)");
 
   var uploaded = 0;
 
@@ -200,7 +224,10 @@ function uploadTdfsFromFolder_(folder, s3Prefix, cfg, getDestFolder, deadline) {
     var s3Key = s3Prefix ? s3Prefix + "/" + name : name;
 
     try {
-      putS3Object_(cfg.bucket, cfg.region, s3Key, pendingFile.getBlob().getBytes(), cfg.accessKey, cfg.secretKey);
+      step_("reading " + name);
+      var bytes = pendingFile.getBlob().getBytes();
+      step_("uploading " + name + " (" + bytes.length + " bytes)");
+      putS3Object_(cfg.bucket, cfg.region, s3Key, bytes, cfg.accessKey, cfg.secretKey);
     } catch (e) {
       // Left in place, so the next run retries it.
       Logger.log("ERROR uploading " + name + ": " + e.message);
@@ -211,6 +238,7 @@ function uploadTdfsFromFolder_(folder, s3Prefix, cfg, getDestFolder, deadline) {
     Logger.log("Uploaded: " + name + " → s3://" + cfg.bucket + "/" + s3Key);
 
     try {
+      step_("moving " + name + " to " + PROCESSED_FOLDER_NAME + "/");
       pendingFile.moveTo(getDestFolder());
     } catch (e) {
       // Upload succeeded but the file stays put, so it will be re-uploaded next run.

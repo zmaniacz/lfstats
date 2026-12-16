@@ -1,0 +1,5 @@
+# clasp push replaces every file in the Apps Script project with what it sends, and would
+# otherwise send Code.test.js too. Only the script and its manifest belong there.
+**/**
+!Code.gs
+!appsscript.json
