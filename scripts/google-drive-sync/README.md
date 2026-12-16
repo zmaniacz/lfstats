@@ -122,6 +122,39 @@ Drop a `.tdf` file into the root Drive folder, then run `syncNewTdfs()` manually
 
 To re-upload files, move them out of `_processed/` — there is no reset function to run.
 
+## Deploying changes
+
+This folder is linked to the live Apps Script project ("LFstats Import") with
+[clasp](https://github.com/google/clasp), so edits to `Code.gs` are pushed from here rather
+than pasted into the editor.
+
+One-time setup per machine:
+
+1. Turn on **Google Apps Script API** at https://script.google.com/home/usersettings
+2. `npm i -g @google/clasp`
+3. `clasp login` (signs in to the Google account that owns the project)
+
+To deploy, run the tests and then push, from this folder:
+
+```bash
+node Code.test.js
+clasp status   # should list exactly Code.gs and appsscript.json as tracked
+clasp push
+```
+
+The trigger runs the project's head code, so a push takes effect on the next 5-minute run;
+there is no separate `clasp deploy` step.
+
+- **`clasp push` replaces every file in the project** with what it sends. `.claspignore`
+  limits that to `Code.gs` and `appsscript.json`. Without it, `Code.test.js` and this README
+  would be uploaded too. Anything added to the project only in the online editor is deleted
+  by the next push.
+- **The online editor is not the source of truth.** If something was changed there, bring it
+  back first: `clasp clone <scriptId>` into an empty folder and diff its `Code.js` against
+  `Code.gs`. (`clasp pull` in this folder writes over the local files.)
+- `appsscript.json` is the project manifest (time zone, V8 runtime, and Stackdriver exception
+  logging, which is what puts errors on the Executions page).
+
 ## Tests
 
 [Code.test.js](Code.test.js) covers `Code.gs`. Run it from the repo root:
