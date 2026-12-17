@@ -2,17 +2,30 @@
 // Copyright (C) 2015 Russell Lewis
 
 import { NextResponse } from "next/server";
-import { getLbPlayerAverages, getPlayerOverallAverages } from "@lfstats/db";
+import { getCenterBySlug, getLbPlayerAverages, getPlayerOverallAverages } from "@lfstats/db";
 
 export async function GET(request: Request) {
-  const gameType = new URL(request.url).searchParams.get("game_type");
+  const { searchParams } = new URL(request.url);
+  const gameType = searchParams.get("game_type");
   if (gameType && gameType !== "sm5" && gameType !== "lb") {
     return NextResponse.json({ error: "game_type must be 'sm5' or 'lb'" }, { status: 400 });
   }
 
+  // `center` is a center slug (`4-23`), as on /api/games and /api/competitions: only
+  // games played at that center count toward the averages.
+  let centerId: string | undefined;
+  const centerSlug = searchParams.get("center");
+  if (centerSlug !== null) {
+    const center = await getCenterBySlug(centerSlug);
+    if (!center) {
+      return NextResponse.json({ error: `Unknown center slug '${centerSlug}'` }, { status: 404 });
+    }
+    centerId = center.id;
+  }
+
   if (gameType === "lb") {
     // Career averages: every game the player played, mercenary ones included.
-    const lbPlayers = await getLbPlayerAverages({ scope: "all" }, { showMercs: true });
+    const lbPlayers = await getLbPlayerAverages({ scope: "all", centerId }, { showMercs: true });
     return NextResponse.json({
       data: lbPlayers.map((p) => ({
         player_IPL_ID: p.iplId,
@@ -31,7 +44,7 @@ export async function GET(request: Request) {
     });
   }
 
-  const players = await getPlayerOverallAverages();
+  const players = await getPlayerOverallAverages({ centerId });
 
   const data = players.map((p) => ({
     player_IPL_ID: p.playerIplId,

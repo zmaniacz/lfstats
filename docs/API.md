@@ -181,7 +181,12 @@ guesses between players. Use [`GET /api/players/averages`](#get-apiplayersaverag
 Defined in `apps/web/src/app/api/players/[iplId]/route.ts`, backed by `resolvePlayer` and
 `getPlayerStats` in `packages/db/src/queries/analytics/`.
 
-One optional query parameter, `game_type` — `sm5` (the default) or `lb`.
+Two optional query parameters:
+
+| Param       | Format                   | Description                                         |
+| ----------- | ------------------------ | --------------------------------------------------- |
+| `game_type` | `sm5` (default) \| `lb`  | Which game type `overall` and `by_position` cover   |
+| `center`    | center slug, e.g. `4-23` | Only games played at this center count in the stats |
 
 ```jsonc
 {
@@ -193,8 +198,9 @@ One optional query parameter, `game_type` — `sm5` (the default) or `lb`.
   "games_played": 428, // SM5 + Laserball, non-excluded
   "last_played": "2026-11-04",
   "game_type": "sm5",
+  "center": null, // the `center` slug when given
   "overall": {
-    "games": 428, // this game type only
+    "games": 428, // this game type (and center, when given) only
     "win_rate": 0.593,
     "avg_mvp": 21.02,
     "avg_score": 7255.7,
@@ -213,7 +219,12 @@ With `?game_type=lb`, `overall` holds games, win rate, goals, assists, steals an
 `by_position` and `rating` are omitted (Laserball has neither). A player with no games of the
 requested type comes back with `overall.games: 0` and null metrics.
 
-`404` for an unknown IPL id, `400` for an invalid `game_type`.
+`center` narrows only `overall` and `by_position`. `home_center`, `games_played`, `last_played`
+and `rating` stay career-wide and global; the rating is never per center. A player who never
+played at the center comes back with `overall.games: 0`, like a player with no games of the type.
+
+`404` for an unknown IPL id or a `center` slug that matches no center, `400` for an invalid
+`game_type`.
 
 ---
 
@@ -340,7 +351,18 @@ Returns overall and per-position career averages for every player. Defined in
 (`player_IPL_ID`, `player_name`, MVP/accuracy/games-played/games-won broken out overall and per
 position — commander/heavy/scout/ammo/medic).
 
-One optional query parameter, `game_type` — `sm5` (the default) or `lb`; anything else is a `400`.
+Two optional query parameters:
+
+| Param       | Format                   | Description                                                |
+| ----------- | ------------------------ | ---------------------------------------------------------- |
+| `game_type` | `sm5` (default) \| `lb`  | Which game type to average; anything else is a `400`       |
+| `center`    | center slug, e.g. `4-23` | Only games played at this center count toward the averages |
+
+`center` filters by where the game was played, not by a player's home center: a visiting player
+appears with just their games at that center, and players who never played there are left out.
+A slug that matches no center is a `404`. Center slugs are listed by
+[`GET /api/centers`](#get-apicenters), which also maps each `short_name` to its slug.
+
 `?game_type=lb` returns Laserball career averages instead, from `getLbPlayerAverages` in
 `packages/db/src/queries/laserball.ts`, over every non-excluded game including mercenary ones:
 
