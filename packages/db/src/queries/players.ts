@@ -314,7 +314,10 @@ export type PlayerOverallAverages = {
   medicGamesPlayed: number;
 };
 
-export async function getPlayerOverallAverages(): Promise<PlayerOverallAverages[]> {
+/** Career averages per player, optionally narrowed to games played at one center. */
+export async function getPlayerOverallAverages(
+  options: { centerId?: string } = {},
+): Promise<PlayerOverallAverages[]> {
   const rows = await db
     .select({
       playerIplId: player.iplId,
@@ -370,7 +373,13 @@ export async function getPlayerOverallAverages(): Promise<PlayerOverallAverages[
     .innerJoin(sm5GameTeam, eq(sm5Scorecard.teamId, sm5GameTeam.id))
     .innerJoin(game, eq(sm5GameTeam.gameId, game.id))
     .innerJoin(player, eq(sm5Scorecard.playerId, player.id))
-    .where(and(eq(sm5GameTeam.isNeutral, false), eq(game.exclude, false)))
+    .where(
+      and(
+        eq(sm5GameTeam.isNeutral, false),
+        // Drops excluded games, and narrows to the center when one is given.
+        ...gameScopeConditions({ scope: "all", centerId: options.centerId }),
+      ),
+    )
     .groupBy(player.id, player.iplId, player.currentCallsign)
     .orderBy(desc(sql`AVG(${sm5Scorecard.mvpPoints})`));
 
