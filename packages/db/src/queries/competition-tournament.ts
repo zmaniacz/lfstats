@@ -29,7 +29,7 @@ import {
   lbMatch,
   lbMatchGame,
 } from "../schema";
-import { mvpPointsSql, type MvpModelRef } from "./mvp-models";
+import { mvpPointsSource, mvpPointsSql, type MvpModelRef } from "./mvp-models";
 import {
   eq,
   and,
@@ -2553,54 +2553,45 @@ export async function getCompetitionTopPlayers(
   const conditions = leaderboardScopeConditions(scopeFilter, options);
   if (!conditions) return [];
 
+  const mvp = mvpPointsSource(mvpModel);
   const rows = await db
     .select({
       playerId: player.id,
       iplId: player.iplId,
       callsign: player.currentCallsign,
-      avgMvp: sql<number>`avg(${mvpPointsSql(mvpModel)})`,
-      totalMvp: sql<number>`sum(${mvpPointsSql(mvpModel)})`,
+      avgMvp: sql<number>`avg(${mvp.points})`,
+      totalMvp: sql<number>`sum(${mvp.points})`,
       totalTimeInGameSec: sql<number>`sum(${sm5Scorecard.uptime} + ${sm5Scorecard.resupplyDowntime} + ${sm5Scorecard.otherDowntime}) / 1000.0`,
       avgAccuracy: sql<number>`avg(${sm5Scorecard.accuracy})`,
       avgHitDiff: sql<number>`avg(${sm5Scorecard.hitDiff})`,
       wins: sql<number>`count(*) filter (where ${sm5GameTeam.result} = 'win')::int`,
       totalGames: sql<number>`count(*)::int`,
       // Per-position stats (positions 1–5)
-      p1AvgMvp: sql<
-        number | null
-      >`avg(${mvpPointsSql(mvpModel)}) filter (where ${sm5Scorecard.position} = 1)`,
+      p1AvgMvp: sql<number | null>`avg(${mvp.points}) filter (where ${sm5Scorecard.position} = 1)`,
       p1AvgAccuracy: sql<
         number | null
       >`avg(${sm5Scorecard.accuracy}) filter (where ${sm5Scorecard.position} = 1)`,
       p1Wins: sql<number>`count(*) filter (where ${sm5Scorecard.position} = 1 and ${sm5GameTeam.result} = 'win')::int`,
       p1Games: sql<number>`count(*) filter (where ${sm5Scorecard.position} = 1)::int`,
-      p2AvgMvp: sql<
-        number | null
-      >`avg(${mvpPointsSql(mvpModel)}) filter (where ${sm5Scorecard.position} = 2)`,
+      p2AvgMvp: sql<number | null>`avg(${mvp.points}) filter (where ${sm5Scorecard.position} = 2)`,
       p2AvgAccuracy: sql<
         number | null
       >`avg(${sm5Scorecard.accuracy}) filter (where ${sm5Scorecard.position} = 2)`,
       p2Wins: sql<number>`count(*) filter (where ${sm5Scorecard.position} = 2 and ${sm5GameTeam.result} = 'win')::int`,
       p2Games: sql<number>`count(*) filter (where ${sm5Scorecard.position} = 2)::int`,
-      p3AvgMvp: sql<
-        number | null
-      >`avg(${mvpPointsSql(mvpModel)}) filter (where ${sm5Scorecard.position} = 3)`,
+      p3AvgMvp: sql<number | null>`avg(${mvp.points}) filter (where ${sm5Scorecard.position} = 3)`,
       p3AvgAccuracy: sql<
         number | null
       >`avg(${sm5Scorecard.accuracy}) filter (where ${sm5Scorecard.position} = 3)`,
       p3Wins: sql<number>`count(*) filter (where ${sm5Scorecard.position} = 3 and ${sm5GameTeam.result} = 'win')::int`,
       p3Games: sql<number>`count(*) filter (where ${sm5Scorecard.position} = 3)::int`,
-      p4AvgMvp: sql<
-        number | null
-      >`avg(${mvpPointsSql(mvpModel)}) filter (where ${sm5Scorecard.position} = 4)`,
+      p4AvgMvp: sql<number | null>`avg(${mvp.points}) filter (where ${sm5Scorecard.position} = 4)`,
       p4AvgAccuracy: sql<
         number | null
       >`avg(${sm5Scorecard.accuracy}) filter (where ${sm5Scorecard.position} = 4)`,
       p4Wins: sql<number>`count(*) filter (where ${sm5Scorecard.position} = 4 and ${sm5GameTeam.result} = 'win')::int`,
       p4Games: sql<number>`count(*) filter (where ${sm5Scorecard.position} = 4)::int`,
-      p5AvgMvp: sql<
-        number | null
-      >`avg(${mvpPointsSql(mvpModel)}) filter (where ${sm5Scorecard.position} = 5)`,
+      p5AvgMvp: sql<number | null>`avg(${mvp.points}) filter (where ${sm5Scorecard.position} = 5)`,
       p5AvgAccuracy: sql<
         number | null
       >`avg(${sm5Scorecard.accuracy}) filter (where ${sm5Scorecard.position} = 5)`,
@@ -2610,9 +2601,10 @@ export async function getCompetitionTopPlayers(
     .from(sm5Scorecard)
     .innerJoin(sm5GameTeam, eq(sm5GameTeam.id, sm5Scorecard.teamId))
     .innerJoin(player, eq(player.id, sm5Scorecard.playerId))
+    .crossJoinLateral(mvp.lateral)
     .where(and(...conditions))
     .groupBy(player.id, player.iplId, player.currentCallsign)
-    .orderBy(sql`avg(${mvpPointsSql(mvpModel)}) DESC`);
+    .orderBy(sql`avg(${mvp.points}) DESC`);
 
   function posStats(
     avgMvp: number | null,
@@ -2681,6 +2673,7 @@ export async function getCompetitionCommanderPlayers(
   ]);
   if (!conditions) return [];
 
+  const mvp = mvpPointsSource(mvpModel);
   const rows = await db
     .select({
       playerId: player.id,
@@ -2690,8 +2683,8 @@ export async function getCompetitionCommanderPlayers(
       totalGames: sql<number>`count(*)::int`,
       avgScore: sql<number>`avg(${sm5Scorecard.score})`,
       totalScore: sql<number>`sum(${sm5Scorecard.score})`,
-      avgMvp: sql<number>`avg(${mvpPointsSql(mvpModel)})`,
-      totalMvp: sql<number>`sum(${mvpPointsSql(mvpModel)})`,
+      avgMvp: sql<number>`avg(${mvp.points})`,
+      totalMvp: sql<number>`sum(${mvp.points})`,
       avgAccuracy: sql<number>`avg(${sm5Scorecard.accuracy})`,
       avgHitDiff: sql<number>`avg(${sm5Scorecard.hitDiff})`,
       avgUptime: sql<number>`avg(${sm5Scorecard.uptime}::float / nullif(${sm5Scorecard.uptime} + ${sm5Scorecard.resupplyDowntime} + ${sm5Scorecard.otherDowntime}, 0))`,
@@ -2706,9 +2699,10 @@ export async function getCompetitionCommanderPlayers(
     .from(sm5Scorecard)
     .innerJoin(sm5GameTeam, eq(sm5GameTeam.id, sm5Scorecard.teamId))
     .innerJoin(player, eq(player.id, sm5Scorecard.playerId))
+    .crossJoinLateral(mvp.lateral)
     .where(and(...conditions))
     .groupBy(player.id, player.iplId, player.currentCallsign)
-    .orderBy(sql`avg(${mvpPointsSql(mvpModel)}) DESC`);
+    .orderBy(sql`avg(${mvp.points}) DESC`);
 
   return rows.map((r) => ({
     playerId: r.playerId,
@@ -2843,6 +2837,7 @@ export async function getCompetitionHeavyPlayers(
   ]);
   if (!conditions) return [];
 
+  const mvp = mvpPointsSource(mvpModel);
   const rows = await db
     .select({
       playerId: player.id,
@@ -2852,8 +2847,8 @@ export async function getCompetitionHeavyPlayers(
       totalGames: sql<number>`count(*)::int`,
       avgScore: sql<number>`avg(${sm5Scorecard.score})`,
       totalScore: sql<number>`sum(${sm5Scorecard.score})`,
-      avgMvp: sql<number>`avg(${mvpPointsSql(mvpModel)})`,
-      totalMvp: sql<number>`sum(${mvpPointsSql(mvpModel)})`,
+      avgMvp: sql<number>`avg(${mvp.points})`,
+      totalMvp: sql<number>`sum(${mvp.points})`,
       avgAccuracy: sql<number>`avg(${sm5Scorecard.accuracy})`,
       avgHitDiff: sql<number>`avg(${sm5Scorecard.hitDiff})`,
       avgUptime: sql<number>`avg(${sm5Scorecard.uptime}::float / nullif(${sm5Scorecard.uptime} + ${sm5Scorecard.resupplyDowntime} + ${sm5Scorecard.otherDowntime}, 0))`,
@@ -2863,9 +2858,10 @@ export async function getCompetitionHeavyPlayers(
     .from(sm5Scorecard)
     .innerJoin(sm5GameTeam, eq(sm5GameTeam.id, sm5Scorecard.teamId))
     .innerJoin(player, eq(player.id, sm5Scorecard.playerId))
+    .crossJoinLateral(mvp.lateral)
     .where(and(...conditions))
     .groupBy(player.id, player.iplId, player.currentCallsign)
-    .orderBy(sql`avg(${mvpPointsSql(mvpModel)}) DESC`);
+    .orderBy(sql`avg(${mvp.points}) DESC`);
 
   return rows.map((r) => ({
     playerId: r.playerId,
@@ -2915,6 +2911,7 @@ export async function getCompetitionScoutPlayers(
   ]);
   if (!conditions) return [];
 
+  const mvp = mvpPointsSource(mvpModel);
   const rows = await db
     .select({
       playerId: player.id,
@@ -2924,8 +2921,8 @@ export async function getCompetitionScoutPlayers(
       totalGames: sql<number>`count(*)::int`,
       avgScore: sql<number>`avg(${sm5Scorecard.score})`,
       totalScore: sql<number>`sum(${sm5Scorecard.score})`,
-      avgMvp: sql<number>`avg(${mvpPointsSql(mvpModel)})`,
-      totalMvp: sql<number>`sum(${mvpPointsSql(mvpModel)})`,
+      avgMvp: sql<number>`avg(${mvp.points})`,
+      totalMvp: sql<number>`sum(${mvp.points})`,
       avgAccuracy: sql<number>`avg(${sm5Scorecard.accuracy})`,
       avgHitDiff: sql<number>`avg(${sm5Scorecard.hitDiff})`,
       avgUptime: sql<number>`avg(${sm5Scorecard.uptime}::float / nullif(${sm5Scorecard.uptime} + ${sm5Scorecard.resupplyDowntime} + ${sm5Scorecard.otherDowntime}, 0))`,
@@ -2938,9 +2935,10 @@ export async function getCompetitionScoutPlayers(
     .from(sm5Scorecard)
     .innerJoin(sm5GameTeam, eq(sm5GameTeam.id, sm5Scorecard.teamId))
     .innerJoin(player, eq(player.id, sm5Scorecard.playerId))
+    .crossJoinLateral(mvp.lateral)
     .where(and(...conditions))
     .groupBy(player.id, player.iplId, player.currentCallsign)
-    .orderBy(sql`avg(${mvpPointsSql(mvpModel)}) DESC`);
+    .orderBy(sql`avg(${mvp.points}) DESC`);
 
   return rows.map((r) => ({
     playerId: r.playerId,
@@ -2992,6 +2990,7 @@ export async function getCompetitionAmmoPlayers(
   ]);
   if (!conditions) return [];
 
+  const mvp = mvpPointsSource(mvpModel);
   const rows = await db
     .select({
       playerId: player.id,
@@ -3001,8 +3000,8 @@ export async function getCompetitionAmmoPlayers(
       totalGames: sql<number>`count(*)::int`,
       avgScore: sql<number>`avg(${sm5Scorecard.score})`,
       totalScore: sql<number>`sum(${sm5Scorecard.score})`,
-      avgMvp: sql<number>`avg(${mvpPointsSql(mvpModel)})`,
-      totalMvp: sql<number>`sum(${mvpPointsSql(mvpModel)})`,
+      avgMvp: sql<number>`avg(${mvp.points})`,
+      totalMvp: sql<number>`sum(${mvp.points})`,
       avgAccuracy: sql<number>`avg(${sm5Scorecard.accuracy})`,
       avgHitDiff: sql<number>`avg(${sm5Scorecard.hitDiff})`,
       avgUptime: sql<number>`avg(${sm5Scorecard.uptime}::float / nullif(${sm5Scorecard.uptime} + ${sm5Scorecard.resupplyDowntime} + ${sm5Scorecard.otherDowntime}, 0))`,
@@ -3014,9 +3013,10 @@ export async function getCompetitionAmmoPlayers(
     .from(sm5Scorecard)
     .innerJoin(sm5GameTeam, eq(sm5GameTeam.id, sm5Scorecard.teamId))
     .innerJoin(player, eq(player.id, sm5Scorecard.playerId))
+    .crossJoinLateral(mvp.lateral)
     .where(and(...conditions))
     .groupBy(player.id, player.iplId, player.currentCallsign)
-    .orderBy(sql`avg(${mvpPointsSql(mvpModel)}) DESC`);
+    .orderBy(sql`avg(${mvp.points}) DESC`);
 
   return rows.map((r) => ({
     playerId: r.playerId,
@@ -3069,6 +3069,7 @@ export async function getCompetitionMedicPlayers(
   ]);
   if (!conditions) return [];
 
+  const mvp = mvpPointsSource(mvpModel);
   const rows = await db
     .select({
       playerId: player.id,
@@ -3078,8 +3079,8 @@ export async function getCompetitionMedicPlayers(
       totalGames: sql<number>`count(*)::int`,
       avgScore: sql<number>`avg(${sm5Scorecard.score})`,
       totalScore: sql<number>`sum(${sm5Scorecard.score})`,
-      avgMvp: sql<number>`avg(${mvpPointsSql(mvpModel)})`,
-      totalMvp: sql<number>`sum(${mvpPointsSql(mvpModel)})`,
+      avgMvp: sql<number>`avg(${mvp.points})`,
+      totalMvp: sql<number>`sum(${mvp.points})`,
       avgAccuracy: sql<number>`avg(${sm5Scorecard.accuracy})`,
       avgHitDiff: sql<number>`avg(${sm5Scorecard.hitDiff})`,
       avgUptime: sql<number>`avg(${sm5Scorecard.uptime}::float / nullif(${sm5Scorecard.uptime} + ${sm5Scorecard.resupplyDowntime} + ${sm5Scorecard.otherDowntime}, 0))`,
@@ -3092,9 +3093,10 @@ export async function getCompetitionMedicPlayers(
     .from(sm5Scorecard)
     .innerJoin(sm5GameTeam, eq(sm5GameTeam.id, sm5Scorecard.teamId))
     .innerJoin(player, eq(player.id, sm5Scorecard.playerId))
+    .crossJoinLateral(mvp.lateral)
     .where(and(...conditions))
     .groupBy(player.id, player.iplId, player.currentCallsign)
-    .orderBy(sql`avg(${mvpPointsSql(mvpModel)}) DESC`);
+    .orderBy(sql`avg(${mvp.points}) DESC`);
 
   return rows.map((r) => ({
     playerId: r.playerId,

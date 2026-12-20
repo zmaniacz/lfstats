@@ -13,7 +13,12 @@ import {
   game,
   center,
 } from "../schema";
-import { mvpComponentModelCondition, mvpPointsSql, type MvpModelRef } from "./mvp-models";
+import {
+  mvpComponentModelCondition,
+  mvpPointsSource,
+  mvpPointsSql,
+  type MvpModelRef,
+} from "./mvp-models";
 import { alias } from "drizzle-orm/pg-core";
 import { eq, and, asc, desc, count, sql, inArray } from "drizzle-orm";
 import type { MvpBoxPlotItem } from "./centers";
@@ -169,17 +174,19 @@ export async function getPlayerMvpBoxPlot(
   scopeFilter?: GameScopeFilter,
   mvpModel?: MvpModelRef | null,
 ): Promise<MvpBoxPlotItem[]> {
+  const mvp = mvpPointsSource(mvpModel);
   const rows = await db
     .select({
       position: sm5Scorecard.position,
-      min: sql<number>`MIN(${mvpPointsSql(mvpModel)})::float`,
-      q1: sql<number>`PERCENTILE_CONT(0.25) WITHIN GROUP (ORDER BY ${mvpPointsSql(mvpModel)})::float`,
-      median: sql<number>`PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY ${mvpPointsSql(mvpModel)})::float`,
-      q3: sql<number>`PERCENTILE_CONT(0.75) WITHIN GROUP (ORDER BY ${mvpPointsSql(mvpModel)})::float`,
-      max: sql<number>`MAX(${mvpPointsSql(mvpModel)})::float`,
+      min: sql<number>`MIN(${mvp.points})::float`,
+      q1: sql<number>`PERCENTILE_CONT(0.25) WITHIN GROUP (ORDER BY ${mvp.points})::float`,
+      median: sql<number>`PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY ${mvp.points})::float`,
+      q3: sql<number>`PERCENTILE_CONT(0.75) WITHIN GROUP (ORDER BY ${mvp.points})::float`,
+      max: sql<number>`MAX(${mvp.points})::float`,
     })
     .from(sm5Scorecard)
     .innerJoin(game, eq(sm5Scorecard.gameId, game.id))
+    .crossJoinLateral(mvp.lateral)
     .where(and(eq(sm5Scorecard.playerId, playerId), ...gameScopeConditions(scopeFilter)))
     .groupBy(sm5Scorecard.position)
     .orderBy(sm5Scorecard.position);
