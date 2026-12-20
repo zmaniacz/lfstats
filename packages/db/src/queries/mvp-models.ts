@@ -72,17 +72,45 @@ export function mvpPointsSql(
   },
 ): SQL<number> {
   if (!isNonDefaultMvpModel(model)) return sql<number>`${columns.mvpPoints}`;
-  // Drizzle renders a column unqualified in a single-table query, where a bare "id" inside
-  // this subquery would bind to sm5_scorecard_mvp.id; always qualify the outer reference.
-  const scorecardId = is(columns.scorecardId, Column)
-    ? sql`${sql.identifier(getTableName(columns.scorecardId.table))}.${sql.identifier(columns.scorecardId.name)}`
-    : columns.scorecardId;
-  return sql<number>`(
-    select coalesce(sum(mvp_alt.points), 0)::float
+  return sql<number>`(${modelTotalSql(model, columns.scorecardId)})`;
+}
+
+// Drizzle renders a column unqualified in a single-table query, where a bare "id" inside
+// these subqueries would bind to sm5_scorecard_mvp.id; always qualify the outer reference.
+function qualified(column: AnyColumn | SQL): SQL {
+  return is(column, Column)
+    ? sql`${sql.identifier(getTableName(column.table))}.${sql.identifier(column.name)}`
+    : column;
+}
+
+function modelTotalSql(model: MvpModelRef, scorecardId: AnyColumn | SQL): SQL {
+  return sql`
+    select coalesce(sum(mvp_alt.points), 0)::float as points
     from sm5_scorecard_mvp mvp_alt
-    where mvp_alt.scorecard_id = ${scorecardId}
-      and mvp_alt.mvp_model_id = ${model.id}
-  )`;
+    where mvp_alt.scorecard_id = ${qualified(scorecardId)}
+      and mvp_alt.mvp_model_id = ${model.id}`;
+}
+
+/** mvpPointsSql for a query that reads the total more than once per row. */
+export type MvpPointsSource = {
+  /** The scorecard's total, for use wherever mvpPointsSql(model) went. */
+  points: SQL<number>;
+  /** Pass to the query's `.crossJoinLateral(...)`, after sm5_scorecard is joined. */
+  lateral: SQL;
+};
+
+/**
+ * Like mvpPointsSql, for a query that reads the total in several aggregates (avg and sum,
+ * min/max and percentiles). Postgres evaluates every copy of mvpPointsSql's subquery, so the
+ * total is computed once per scorecard in a lateral join instead. Both subqueries return
+ * exactly one row, so the cross join never drops or repeats a scorecard. For the default
+ * model it only selects the stored column, which the planner folds away.
+ */
+export function mvpPointsSource(model: MvpModelRef | null | undefined): MvpPointsSource {
+  const total = isNonDefaultMvpModel(model)
+    ? modelTotalSql(model, sm5Scorecard.id)
+    : sql`select ${qualified(sm5Scorecard.mvpPoints)} as points`;
+  return { points: sql<number>`mvp_total.points`, lateral: sql`(${total}) mvp_total` };
 }
 
 /**
