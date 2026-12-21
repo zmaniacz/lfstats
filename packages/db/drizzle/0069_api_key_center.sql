@@ -1,0 +1,2 @@
+ALTER TABLE "api_key" ADD COLUMN "center_id" uuid;--> statement-breakpoint
+ALTER TABLE "api_key" ADD CONSTRAINT "api_key_center_id_center_id_fk" FOREIGN KEY ("center_id") REFERENCES "public"."center"("id") ON DELETE no action ON UPDATE no action;

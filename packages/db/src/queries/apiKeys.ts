@@ -2,9 +2,9 @@
 // Copyright (C) 2015 Russell Lewis
 
 import { createHash, randomBytes } from "node:crypto";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "../client";
-import { apiKey, apiRequestLog, authUser, type ApiKeyScope } from "../schema";
+import { apiKey, apiRequestLog, authUser, center, type ApiKeyScope } from "../schema";
 
 // All API-key crypto lives in this file so hashing exists in exactly one place.
 // Callers pass plaintext in and never see a hash.
@@ -23,6 +23,7 @@ export type ApiKeyListing = {
   lastUsedAt: Date | null;
   revokedAt: Date | null;
   scopes: ApiKeyScope[];
+  centerName: string | null;
 };
 
 export type AuthenticatedApiKey = {
@@ -31,7 +32,13 @@ export type AuthenticatedApiKey = {
   scopes: ApiKeyScope[];
   rateLimitPerMinute: number | null;
   rateLimitPerDay: number | null;
+  /** The center a `tdf:write` key uploads for; null on keys without that scope. */
+  centerId: string | null;
+  /** That center's `{country}-{site}` code, as on TDF line 0. */
+  centerSlug: string | null;
 };
+
+const centerSlugSql = sql<string>`concat(${center.countryCode}::text, '-', ${center.siteCode}::text)`;
 
 function hashKey(plaintext: string): string {
   return createHash("sha256").update(plaintext).digest("hex");
@@ -45,6 +52,7 @@ export async function createApiKey(
   name: string,
   createdByUserId: string,
   scopes: ApiKeyScope[],
+  centerId: string | null = null,
 ): Promise<{ id: string; plaintext: string }> {
   const plaintext = KEY_PREFIX + randomBytes(32).toString("base64url");
   const [row] = await db
@@ -55,6 +63,7 @@ export async function createApiKey(
       keyPrefix: plaintext.slice(0, PREFIX_DISPLAY_LENGTH),
       createdByUserId,
       scopes,
+      centerId,
     })
     .returning({ id: apiKey.id });
 
@@ -76,8 +85,13 @@ export async function authenticateApiKey(plaintext: string): Promise<Authenticat
       scopes: apiKey.scopes,
       rateLimitPerMinute: apiKey.rateLimitPerMinute,
       rateLimitPerDay: apiKey.rateLimitPerDay,
+      centerId: apiKey.centerId,
+      centerSlug: sql<
+        string | null
+      >`case when ${center.id} is null then null else ${centerSlugSql} end`,
     })
     .from(apiKey)
+    .leftJoin(center, eq(center.id, apiKey.centerId))
     .where(and(eq(apiKey.keyHash, hashKey(plaintext)), isNull(apiKey.revokedAt)));
 
   if (!row) return null;
@@ -97,9 +111,11 @@ export async function listApiKeys(): Promise<ApiKeyListing[]> {
       lastUsedAt: apiKey.lastUsedAt,
       revokedAt: apiKey.revokedAt,
       scopes: apiKey.scopes,
+      centerName: center.name,
     })
     .from(apiKey)
     .leftJoin(authUser, eq(authUser.id, apiKey.createdByUserId))
+    .leftJoin(center, eq(center.id, apiKey.centerId))
     .orderBy(desc(apiKey.createdAt));
 }
 

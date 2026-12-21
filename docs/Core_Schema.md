@@ -749,20 +749,23 @@ Videos are added two ways: by an admin or center admin through the Videos tab on
 
 ### `ApiKey`
 
-Service credentials that let external tools write through the public API. Currently used only by `POST /api/videos`.
+Service credentials for external tools: posting videos (`/api/videos`), the query API and MCP server (`/api/query/v1`, `/mcp`), signed player pictures, and TDF uploads (`/api/uploads`). What a key may do is its `scopes`.
 
-Keys are **global** — a valid key may post for any center. There is no per-center scoping; if that becomes necessary, add a nullable `center_id` mirroring the `UserRole` convention where null means "all centers".
+Keys are **global** — a valid key may act for any center — **except for `tdf:write`**: a key holding it is bound to the one center in `center_id`, and may upload only TDFs recorded there (line 0 `centre`) and for competitions that center hosts.
 
-| Column               | Type      | Null      | Description                                                                                                                                                 |
-| -------------------- | --------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                 | uuid      | never     | Primary key.                                                                                                                                                |
-| `name`               | string    | never     | Human label identifying the tool the key was issued to, e.g. `OBS Capture Tool`.                                                                            |
-| `key_hash`           | string    | never     | SHA-256 hex digest of the secret. Unique. **The plaintext key is never stored** — it is shown once at creation and is not recoverable.                      |
-| `key_prefix`         | string    | never     | First 8 characters of the plaintext (e.g. `lfs_ab12`), so a key is identifiable in the admin list without revealing it.                                     |
-| `created_by_user_id` | text FK   | never     | References `AuthUser` — the superAdmin who issued the key.                                                                                                  |
-| `created_at`         | timestamp | never     | Issue time.                                                                                                                                                 |
-| `revoked_at`         | timestamp | sometimes | Set when revoked. A revoked key is rejected immediately; rows are retained rather than deleted so `GameVideo.created_by_api_key_id` references stay intact. |
-| `last_used_at`       | timestamp | sometimes | Updated on every successful authentication. Null means the key has never been used — useful for confirming a key is unused before revoking it.              |
+| Column                                         | Type      | Null      | Description                                                                                                                                                                  |
+| ---------------------------------------------- | --------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                                           | uuid      | never     | Primary key.                                                                                                                                                                 |
+| `name`                                         | string    | never     | Human label identifying the tool the key was issued to, e.g. `OBS Capture Tool`.                                                                                             |
+| `key_hash`                                     | string    | never     | SHA-256 hex digest of the secret. Unique. **The plaintext key is never stored** — it is shown once at creation and is not recoverable.                                       |
+| `key_prefix`                                   | string    | never     | First 8 characters of the plaintext (e.g. `lfs_ab12`), so a key is identifiable in the admin list without revealing it.                                                      |
+| `created_by_user_id`                           | text FK   | never     | References `AuthUser` — the superAdmin who issued the key.                                                                                                                   |
+| `created_at`                                   | timestamp | never     | Issue time.                                                                                                                                                                  |
+| `revoked_at`                                   | timestamp | sometimes | Set when revoked. A revoked key is rejected immediately; rows are retained rather than deleted so `GameVideo.created_by_api_key_id` references stay intact.                  |
+| `last_used_at`                                 | timestamp | sometimes | Updated on every successful authentication. Null means the key has never been used — useful for confirming a key is unused before revoking it.                               |
+| `scopes`                                       | text[]    | never     | Permissions: any of `video:write`, `query:read`, `picture:read`, `tdf:write`. Defaults to `{video:write}`, which every key predating scopes was.                             |
+| `rate_limit_per_minute` / `rate_limit_per_day` | integer   | sometimes | Per-key overrides of the query API rate limits. Null means the server default.                                                                                               |
+| `center_id`                                    | uuid FK   | sometimes | References `Center`. The center a `tdf:write` key uploads for: required for that scope when the key is created, null otherwise. A `tdf:write` key with no center is refused. |
 
 **Notes:**
 

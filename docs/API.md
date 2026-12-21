@@ -3,8 +3,9 @@
 Routes live under `https://lfstats.com/api/` in `apps/web/src/app/api/**/route.ts` and are backed
 by query functions in `packages/db/src/queries/`.
 
-Everything here is an unauthenticated GET **except `POST` and `DELETE /api/videos`**, which require
-an API key — see [Video routes](#post-apivideos) below.
+Everything here is an unauthenticated GET **except `POST` and `DELETE /api/videos`** and the
+**TDF upload routes**, which require an API key — see [Video routes](#post-apivideos) and
+[TDF uploads](#post-apiuploads) below.
 
 The one piece of data that is not public is **player profile pictures**. They are returned only
 by `GET /api/competitions/[slug]/stats`, and only to a key with `picture:read` — see
@@ -691,8 +692,9 @@ type; the replay routes check `type` themselves).
 Attaches a YouTube link to a game (scoreboard/arena cam) or to one player's performance in that
 game (POV footage). Intended for external capture tooling.
 
-**This and [`DELETE /api/videos`](#delete-apivideos) are the only authenticated, mutating routes
-in the API.** They require a key issued at `/admin/api-keys` by a superAdmin:
+**This, [`DELETE /api/videos`](#delete-apivideos) and [`POST /api/uploads`](#post-apiuploads)
+are the only authenticated, mutating routes in the API.** They require a key issued at
+`/admin/api-keys` by a superAdmin:
 
 ```
 Authorization: Bearer lfs_xxxxxxxxxxxxxxxxxxxx
@@ -906,6 +908,131 @@ unset. Both count from the start of the video. `youtube_url` is the URL exactly 
 
 ---
 
+## `POST /api/uploads`
+
+Uploads one or more TDF files for ingestion — the API counterpart of the `/upload` page, intended
+for tools at a center (e.g. a script on the scoring PC). Defined in
+`apps/web/src/app/api/uploads/route.ts`.
+
+Needs a Bearer API key (sent as for [`POST /api/videos`](#post-apivideos)) holding **`tdf:write`**.
+Unlike every other permission, `tdf:write` is **bound to one center**, chosen by the superAdmin
+when the key is created at `/admin/api-keys`. The key may upload only:
+
+- TDFs whose line 0 `centre` is that center (`{country}-{site}`, e.g. `4-43`), and
+- for a competition, one that is `active` and hosted by that center — the same rule the `/upload`
+  page applies to `centerAdmin` and `uploader` users.
+
+The file is sent through the web server, which stores it in the incoming bucket under the same key
+the `/upload` page would use (`[<competition-slug>/]<filename>`). From there ingestion is identical:
+an S3 event queues it for chomper. Every request is logged to `api_request_log`.
+
+### Request
+
+`multipart/form-data`:
+
+| Field         | Required | Description                                                                 |
+| ------------- | -------- | --------------------------------------------------------------------------- |
+| `file`        | yes      | A `.tdf` file. Repeat the field for several files (at most 20 per request). |
+| `competition` | no       | Competition slug. Omit for social games.                                    |
+
+A request must send `Content-Length` and be at most **9 MB** in total (`src/proxy.ts` buffers
+request bodies only to 10 MB). A TDF is typically under 1 MB; send larger batches in several
+requests.
+
+```sh
+curl -X POST https://lfstats.com/api/uploads \
+  -H "Authorization: Bearer lfs_xxxxxxxxxxxxxxxxxxxx" \
+  -F "file=@4-43_20261220193012.tdf" \
+  -F "file=@4-43_20261220195540.tdf" \
+  -F "competition=winter-league-2026"
+```
+
+### Validation is all or nothing
+
+Every file is checked before any is stored, so a batch with one bad file uploads nothing. A file is
+rejected if its name is not a plain `*.tdf` name (no `/` or `\`), it appears twice in the request,
+it is not a TDF (UTF-16 LE with a line 0 header), or it was recorded at another center.
+
+### Responses
+
+| Status | Meaning                                                                                |
+| ------ | -------------------------------------------------------------------------------------- |
+| `201`  | Every file stored and queued for ingestion                                             |
+| `400`  | Bad form, no `file`, more than 20 files, or a file failed validation (see `files`)     |
+| `401`  | Missing, invalid or revoked key                                                        |
+| `403`  | Key lacks `tdf:write` or has no center, or the competition is hosted by another center |
+| `404`  | Competition not found                                                                  |
+| `409`  | Competition is not `active`                                                            |
+| `411`  | No `Content-Length`                                                                    |
+| `413`  | Request over 9 MB                                                                      |
+| `502`  | Storage refused one or more files (see `uploads[].uploaded`); retry those              |
+
+```json
+{
+  "competition": "winter-league-2026",
+  "uploads": [
+    {
+      "filename": "4-43_20261220193012.tdf",
+      "key": "winter-league-2026/4-43_20261220193012.tdf",
+      "uploaded": true
+    }
+  ]
+}
+```
+
+A validation failure lists every rejected file:
+
+```json
+{
+  "error": "No files were uploaded",
+  "files": [
+    {
+      "filename": "3-3_20261220.tdf",
+      "error": "Recorded at center 3-3; this API key uploads for 4-43"
+    }
+  ]
+}
+```
+
+**Re-uploading is safe.** The storage key is the filename, so sending the same file again replaces
+it and chomper re-ingests it — the same as uploading it twice on the `/upload` page. Retrying a
+failed or uncertain request in full is fine.
+
+---
+
+## `GET /api/uploads/status`
+
+Ingest status of uploaded files, by the `key` values `POST /api/uploads` returned. Same `tdf:write`
+key. Defined in `apps/web/src/app/api/uploads/status/route.ts`.
+
+```
+GET /api/uploads/status?key=winter-league-2026/4-43_20261220193012.tdf&key=…
+```
+
+At most 50 `key` parameters. Like the job table on the `/upload` page, it sees only jobs started in
+the last hour; a key with no job is `pending` (queued, or chomper has not picked it up yet).
+
+```json
+{
+  "data": [
+    {
+      "key": "winter-league-2026/4-43_20261220193012.tdf",
+      "status": "completed",
+      "game_slug": "4-43-20261220193012",
+      "reason": null,
+      "started_at": "2026-12-20T19:46:01.000Z",
+      "completed_at": "2026-12-20T19:46:04.000Z"
+    }
+  ]
+}
+```
+
+`status` is `pending`, `processing`, `completed`, `failed`, `rejected` or `skipped`. `reason`
+carries the skip reason or error for the last four. `game_slug` is set once a game exists; look it
+up with [`GET /api/games/[slug]`](#get-apigamesslug).
+
+---
+
 ## Query API — `/api/query/v1/*`
 
 Analytics endpoints for open-ended questions, built for an MCP server and other LLM clients. Fully
@@ -945,8 +1072,9 @@ exported as `@lfstats/db/analytics`.
   `apps/web/src/lib/query-api/public.ts`, as `/api/centers`, `/api/rankings` and
   `/api/games/[slug]/stats` do. Only fixed-shape, bounded reads belong there; anything that
   takes an open-ended scope stays behind a key in `/api/query/v1`.
-- Default to no auth — every route here is public except `POST` and `DELETE /api/videos`, which
-  need a Bearer API key because they write. Follow that precedent for any future mutating route.
+- Default to no auth — every route here is public except `POST` and `DELETE /api/videos` and the
+  `/api/uploads` routes, which need a Bearer API key because they write. Follow that precedent for
+  any future mutating route.
 - Never return a player picture URL from a public response. Sign it with `signPlayerPictureUrls`
   and only for a key holding `picture:read`, as `GET /api/competitions/[slug]/stats` does.
 - Request and response bodies use `snake_case` field names, not the `camelCase` used internally.

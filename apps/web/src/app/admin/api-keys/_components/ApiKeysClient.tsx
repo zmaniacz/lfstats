@@ -15,6 +15,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import {
   Table,
@@ -45,33 +52,45 @@ const SCOPE_OPTIONS: { scope: ApiKeyScope; label: string; description: string }[
     description:
       "Receive signed player picture links from competition stats. Trusted clients only.",
   },
+  {
+    scope: "tdf:write",
+    label: "Upload TDFs",
+    description:
+      "Upload game files for one center (POST /api/uploads). Only files recorded there are accepted.",
+  },
 ];
 
 type Props = {
   keys: ApiKeyListing[];
+  centers: { id: string; name: string; slug: string }[];
   createAction: (
     formData: FormData,
   ) => Promise<{ ok: true; plaintext: string } | { ok: false; error: string }>;
   revokeAction: (id: string) => Promise<void>;
 };
 
-export function ApiKeysClient({ keys, createAction, revokeAction }: Props) {
+export function ApiKeysClient({ keys, centers, createAction, revokeAction }: Props) {
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<ApiKeyScope[]>([]);
+  const [centerId, setCenterId] = useState("");
   const [isPending, setIsPending] = useState(false);
   const [newKey, setNewKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const needsCenter = scopes.includes("tdf:write");
+  const canCreate = name.trim() !== "" && scopes.length > 0 && (!needsCenter || centerId !== "");
+
   async function handleCreate() {
-    if (!name.trim() || scopes.length === 0) return;
+    if (!canCreate) return;
     setIsPending(true);
     setError(null);
     try {
       const formData = new FormData();
       formData.set("name", name.trim());
       for (const scope of scopes) formData.append("scopes", scope);
+      if (needsCenter) formData.set("centerId", centerId);
       const result = await createAction(formData);
       if (!result.ok) {
         // Keep the dialog open so the reason stays visible.
@@ -81,6 +100,7 @@ export function ApiKeysClient({ keys, createAction, revokeAction }: Props) {
       setCreateOpen(false);
       setName("");
       setScopes([]);
+      setCenterId("");
       // Shown once — the plaintext is not recoverable after this dialog closes.
       setNewKey(result.plaintext);
     } finally {
@@ -106,9 +126,10 @@ export function ApiKeysClient({ keys, createAction, revokeAction }: Props) {
         </Button>
       </div>
       <p className="text-sm text-muted-foreground">
-        Keys let external tools post game and player POV video links, or query stats through the
-        query API. They work across every center, so issue them sparingly, grant only the
-        permissions a tool needs, and revoke unused keys.
+        Keys let external tools post game and player POV video links, query stats through the query
+        API, or upload TDFs. They work across every center, except that a TDF upload key is bound to
+        the one center chosen when it is created. Issue them sparingly, grant only the permissions a
+        tool needs, and revoke unused keys.
       </p>
 
       {keys.length === 0 ? (
@@ -144,6 +165,9 @@ export function ApiKeysClient({ keys, createAction, revokeAction }: Props) {
                       {scope}
                     </Badge>
                   ))}
+                  {k.centerName && (
+                    <span className="text-xs text-muted-foreground">for {k.centerName}</span>
+                  )}
                 </TableCell>
                 <TableCell className="text-sm text-muted-foreground">
                   {k.createdByEmail ?? "—"}
@@ -214,12 +238,29 @@ export function ApiKeysClient({ keys, createAction, revokeAction }: Props) {
                 </div>
               ))}
             </div>
+            {needsCenter && (
+              <div className="space-y-2">
+                <Label htmlFor="center">Upload center</Label>
+                <Select value={centerId} onValueChange={setCenterId}>
+                  <SelectTrigger id="center" className="w-full">
+                    <SelectValue placeholder="Choose a center" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {centers.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.name} ({c.slug})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  The key can upload only TDFs recorded at this center, and only for competitions it
+                  hosts.
+                </p>
+              </div>
+            )}
             {error && <p className="text-sm text-destructive">{error}</p>}
-            <Button
-              onClick={handleCreate}
-              disabled={isPending || !name.trim() || scopes.length === 0}
-              className="w-full"
-            >
+            <Button onClick={handleCreate} disabled={isPending || !canCreate} className="w-full">
               {isPending ? "Creating…" : "Create Key"}
             </Button>
           </div>
