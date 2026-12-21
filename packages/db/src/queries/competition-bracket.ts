@@ -117,13 +117,25 @@ export async function loadBracket(
     .select()
     .from(competitionBracketPosition)
     .where(eq(competitionBracketPosition.bracketId, bracketId));
-  const positions = positionRows.map(toBracketPosition);
-  const seedTeams = await loadSeedTeams(executor, bracket, depth);
+  // Play order: play-in, winners, losers, then the finals; left to right, top to bottom.
+  const positions = positionRows
+    .map(toBracketPosition)
+    .sort(
+      (a, b) =>
+        SECTION_ORDER.indexOf(a.section) - SECTION_ORDER.indexOf(b.section) ||
+        a.column - b.column ||
+        a.row - b.row,
+    );
+  const { teams: seedTeams, descriptions: seedDescriptions } = await loadSeedTeams(
+    executor,
+    bracket,
+    depth,
+  );
   const { matches, legs } =
     gameType === "lb"
       ? await loadLbLegs(executor, bracketId)
       : await loadSm5Legs(executor, bracket, positions);
-  const resolved = resolveBracket({ positions, seedTeams, legs });
+  const resolved = resolveBracket({ positions, seedTeams, legs, seedDescriptions });
   return { bracket, gameType, positions, seedTeams, matches, legs, resolved };
 }
 
@@ -132,7 +144,7 @@ async function loadSeedTeams(
   executor: Executor,
   bracket: BracketRow,
   depth: number,
-): Promise<(string | null)[]> {
+): Promise<{ teams: (string | null)[]; descriptions: (string | null)[] }> {
   const seeds = await executor
     .select({
       seed: competitionBracketSeed.seed,
@@ -149,12 +161,18 @@ async function loadSeedTeams(
     .where(eq(competitionBracketSeed.bracketId, bracket.id));
 
   const teams: (string | null)[] = Array.from({ length: bracket.size }, () => null);
+  const descriptions: (string | null)[] = Array.from({ length: bracket.size }, () => null);
   for (const s of seeds) {
     if (s.seed < 1 || s.seed > bracket.size) continue;
     if (s.source === "bracket_winner" || s.source === "bracket_loser") {
       if (!s.sourceBracketId || !s.sourcePositionId || depth >= MAX_BRACKET_CHAIN) continue;
       const source = await loadBracket(s.sourceBracketId, executor, depth + 1);
       const r = source?.resolved.positions.get(s.sourcePositionId);
+      const code = source?.positions.find((p) => p.id === s.sourcePositionId)?.code;
+      if (source && code) {
+        descriptions[s.seed - 1] =
+          `${s.source === "bracket_winner" ? "Winner" : "Loser"} of ${source.bracket.name} ${code}`;
+      }
       if (r?.status === "decided" || r?.status === "walkover") {
         teams[s.seed - 1] =
           (s.source === "bracket_winner" ? r.winnerTeamId : r.loserTeamId) ?? null;
@@ -163,8 +181,17 @@ async function loadSeedTeams(
       teams[s.seed - 1] = s.teamId;
     }
   }
-  return teams;
+  return { teams, descriptions };
 }
+
+const SECTION_ORDER: BracketPosition["section"][] = [
+  "play_in",
+  "winners",
+  "losers",
+  "grand_final",
+  "third_place",
+  "placement",
+];
 
 /** Games per match for a leg: a tiebreak leg is one game; otherwise the position's or bracket's. */
 function gamesPerMatchFor(
@@ -377,6 +404,13 @@ export async function createBracket(input: CreateBracketInput): Promise<CreateBr
     const problem = await checkFeedTarget(input.competitionId, input.feeds, outputs.length);
     if (problem) return { ok: false, error: problem };
   }
+  // A play-in is shown before the bracket it feeds.
+  const [fed] = input.feeds
+    ? await db
+        .select({ sortOrder: competitionBracket.sortOrder })
+        .from(competitionBracket)
+        .where(eq(competitionBracket.id, input.feeds.bracketId))
+    : [];
 
   const bracketId = await db.transaction(async (tx) => {
     const [bracket] = await tx
@@ -392,6 +426,7 @@ export async function createBracket(input: CreateBracketInput): Promise<CreateBr
         gamesPerMatch: input.gamesPerMatch ?? 2,
         seedingRule: input.seedingRule ?? "standings",
         seedingRoundId: input.seedingRoundId ?? null,
+        ...(fed && { sortOrder: fed.sortOrder - 1 }),
       })
       .returning({ id: competitionBracket.id });
 

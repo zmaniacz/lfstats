@@ -103,7 +103,9 @@ export default async function BracketsPage({ params }: { params: Promise<{ slug:
                       </Link>
                     </TableCell>
                     <TableCell>{b.roundName}</TableCell>
-                    <TableCell>{FORMAT_LABEL[b.format] ?? b.format}</TableCell>
+                    <TableCell>
+                      {b.isPlayIn ? "Play-in" : (FORMAT_LABEL[b.format] ?? b.format)}
+                    </TableCell>
                     <TableCell className="text-right tabular-nums">{b.size}</TableCell>
                     <TableCell>
                       {STATUS_LABEL[b.status]}

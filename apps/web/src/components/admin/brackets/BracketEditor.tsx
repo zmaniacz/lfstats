@@ -141,7 +141,8 @@ export function BracketEditor({
             <AlertDialogHeader>
               <AlertDialogTitle>Delete {view.name}?</AlertDialogTitle>
               <AlertDialogDescription>
-                Its matches go with it. This is refused while any match has games.
+                Its matches go with it, and any seeds it fills in another bracket become empty. This
+                is refused while any match has games.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

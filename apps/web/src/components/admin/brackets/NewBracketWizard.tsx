@@ -266,7 +266,7 @@ export function NewBracketWizard({
                   const n = Math.floor(Number(e.target.value));
                   if (Number.isFinite(n)) setSize(Math.max(2, Math.min(64, teams.length, n)));
                 }}
-                className="w-24"
+                className="max-w-24"
               />
             </Field>
             {format === "play_in" && (

@@ -14,6 +14,7 @@ import {
   competitionTeam,
 } from "../schema";
 import { compareStandings } from "../lib/match-points";
+import { isPlayIn } from "../lib/bracket";
 import { loadBracket, syncBracket } from "./competition-bracket";
 import { getCompetitionStandings } from "./competition-tournament";
 import { getLbCompetitionStandings } from "./competition-laserball";
@@ -37,6 +38,8 @@ export interface BracketListItem {
   roundId: string;
   roundName: string;
   format: string;
+  /** Only play-in positions: its winners seed another bracket. */
+  isPlayIn: boolean;
   size: number;
   published: boolean;
   status: BracketStatus;
@@ -62,6 +65,7 @@ export async function listCompetitionBrackets(competitionId: string): Promise<Br
       roundId: b.bracket.roundId,
       roundName: r.roundName,
       format: b.bracket.format,
+      isPlayIn: isPlayIn(b.positions),
       size: b.bracket.size,
       published: b.bracket.published,
       status: b.resolved.championTeamId
@@ -409,16 +413,46 @@ export async function deleteBracket(bracketId: string): Promise<BracketAdminResu
     .select({ id: competitionBracketPosition.id })
     .from(competitionBracketPosition)
     .where(eq(competitionBracketPosition.bracketId, bracketId));
-  const [feeding] = await db
-    .select({ name: competitionBracket.name })
+  // A play-in's seeds in the bracket it feeds become empty again, while that bracket can still
+  // be reseeded.
+  const feeding = await db
+    .select({
+      seedId: competitionBracketSeed.id,
+      bracketId: competitionBracket.id,
+      name: competitionBracket.name,
+      lockedAt: competitionBracket.seedsLockedAt,
+    })
     .from(competitionBracketSeed)
     .innerJoin(competitionBracket, eq(competitionBracket.id, competitionBracketSeed.bracketId))
     .where(inArray(competitionBracketSeed.sourcePositionId, positionIds));
-  if (feeding) {
-    return { ok: false, error: `${feeding.name} is seeded from this bracket. Change it first.` };
+  const fedIds = [...new Set(feeding.map((f) => f.bracketId))];
+  for (const f of feeding) {
+    if (f.lockedAt) {
+      return {
+        ok: false,
+        error: `${f.name} is seeded from this bracket and its seeds are locked. Unlock them first.`,
+      };
+    }
+  }
+  for (const id of fedIds) {
+    if (await bracketHasGames(id)) {
+      const name = feeding.find((f) => f.bracketId === id)!.name;
+      return { ok: false, error: `${name} is seeded from this bracket and has games.` };
+    }
   }
 
   await db.transaction(async (tx) => {
+    if (feeding.length > 0) {
+      await tx
+        .update(competitionBracketSeed)
+        .set({ source: "team", teamId: null, sourcePositionId: null })
+        .where(
+          inArray(
+            competitionBracketSeed.id,
+            feeding.map((f) => f.seedId),
+          ),
+        );
+    }
     const matches = await tx
       .select({ id: competitionMatch.id, roundId: competitionMatch.roundId })
       .from(competitionMatch)
@@ -436,6 +470,7 @@ export async function deleteBracket(bracketId: string): Promise<BracketAdminResu
     const roundIds = [...new Set(matches.map((m) => m.roundId))];
     for (const roundId of roundIds) await renumberRound(tx, roundId);
   });
+  for (const id of fedIds) await syncBracket(id);
   return { ok: true };
 }
 

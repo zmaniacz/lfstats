@@ -28,6 +28,7 @@ import {
   competition,
   lbMatch,
   lbMatchGame,
+  competitionBracket,
   competitionBracketPosition,
 } from "../schema";
 import { mvpPointsSource, mvpPointsSql, type MvpModelRef } from "./mvp-models";
@@ -246,8 +247,9 @@ export type CompetitionMatchListItem = {
   game2StartTime: Date | null;
   game1Assigned: boolean;
   game2Assigned: boolean;
-  /** A bracket match: its position code ("W2-1", "GF"), and its bracket. Its teams come from
-   * the bracket, so they aren't edited here. */
+  /** A bracket match: its position code ("W2-1", "GF"; "Silver W2-1" when the round has more
+   * than one bracket), and its bracket. Its teams come from the bracket, so they aren't edited
+   * here. */
   bracketCode: string | null;
   bracketId: string | null;
 };
@@ -1037,6 +1039,7 @@ export async function getCompetitionMatchesByRound(
       game2ScheduledStartTime: competitionMatch.game2ScheduledStartTime,
       bracketCode: competitionBracketPosition.code,
       bracketId: competitionBracketPosition.bracketId,
+      bracketName: competitionBracket.name,
       bracketLeg: competitionMatch.bracketLeg,
     })
     .from(competitionMatch)
@@ -1045,12 +1048,15 @@ export async function getCompetitionMatchesByRound(
       competitionBracketPosition,
       eq(competitionBracketPosition.id, competitionMatch.bracketPositionId),
     )
+    .leftJoin(competitionBracket, eq(competitionBracket.id, competitionBracketPosition.bracketId))
     .where(eq(competitionMatch.roundId, roundId))
     .orderBy(asc(competitionMatch.matchNumber));
 
   if (matchRows.length === 0) return [];
 
   const teamMap = await loadTeamNames(matchRows);
+  // With more than one bracket in the round, a code alone ("W1-1") is ambiguous.
+  const severalBrackets = new Set(matchRows.map((m) => m.bracketId).filter(Boolean)).size > 1;
 
   const matchIds = matchRows.map((m) => m.id);
   const gameAssignments = await db
@@ -1108,7 +1114,7 @@ export async function getCompetitionMatchesByRound(
       game1Assigned: entry?.numbers.has(1) ?? false,
       game2Assigned: entry?.numbers.has(2) ?? false,
       bracketCode: m.bracketCode
-        ? `${m.bracketCode}${m.bracketLeg && m.bracketLeg > 1 ? " tiebreak" : ""}`
+        ? `${severalBrackets ? `${m.bracketName} ` : ""}${m.bracketCode}${m.bracketLeg && m.bracketLeg > 1 ? " tiebreak" : ""}`
         : null,
       bracketId: m.bracketId,
     };

@@ -264,6 +264,8 @@ export function resolveBracket(input: {
   positions: BracketPosition[];
   seedTeams: (string | null)[];
   legs: BracketLegResult[];
+  /** What to call a seed with no team yet, in place of "Seed 5": "Winner of Play-in P2-1". */
+  seedDescriptions?: (string | null)[];
 }): ResolvedBracket {
   const { positions, seedTeams } = input;
   const byId = new Map(positions.map((p) => [p.id, p]));
@@ -288,7 +290,11 @@ export function resolveBracket(input: {
         const team = seedTeams[source.seed - 1] ?? null;
         return team
           ? { kind: "team", teamId: team }
-          : { kind: "pending", description: describeSource(source, codeOf) };
+          : {
+              kind: "pending",
+              description:
+                input.seedDescriptions?.[source.seed - 1] ?? describeSource(source, codeOf),
+            };
       }
       case "winner":
       case "loser": {
