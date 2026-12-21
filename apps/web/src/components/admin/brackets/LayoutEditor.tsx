@@ -412,16 +412,21 @@ function NumberInput({
   label: string;
   placeholder?: string;
 }) {
+  // What's typed, while it's being typed: the box can be emptied to type a new number even
+  // where empty isn't a valid value. Leaving the box shows the saved value again.
+  const [draft, setDraft] = useState<string | null>(null);
   return (
     <Input
       type="number"
       min={1}
-      value={value ?? ""}
+      value={draft ?? value ?? ""}
       placeholder={placeholder}
       onChange={(e) => {
+        setDraft(e.target.value);
         const n = Math.floor(Number(e.target.value));
         onChange(e.target.value === "" || !Number.isFinite(n) ? null : n);
       }}
+      onBlur={() => setDraft(null)}
       disabled={disabled}
       className="w-16"
       aria-label={label}

@@ -51,7 +51,14 @@ type CreateInput = {
 };
 
 /** An existing bracket a play-in can feed. */
-type FeedTarget = { id: string; name: string; size: number; locked: boolean };
+type FeedTarget = {
+  id: string;
+  name: string;
+  size: number;
+  locked: boolean;
+  /** The team in each seed, seed 1 first. */
+  seedTeamIds: (string | null)[];
+};
 
 /**
  * The new-bracket wizard (Brackets_Spec.md, "New bracket wizard") on one page: round, format and
@@ -138,14 +145,28 @@ export function NewBracketWizard({
     };
   }, [rule, seedingRoundId, suggestSeeds]);
 
+  // A play-in can't take a team the bracket it feeds keeps (the seeds it takes over are freed).
+  // Kept as a string so the memo below only reruns when the set really changes.
+  // Built from state and props alone so the React Compiler can keep the memo below.
+  const fedTeamsKey = useMemo(() => {
+    if (format !== "play_in") return "";
+    const target = feedTargets.find((b) => b.id === feedBracketId && !b.locked);
+    if (!target) return "";
+    const freed =
+      feedEdit?.key === `${feedBracketId}|${slotsOut}`
+        ? feedEdit.seeds
+        : Array.from({ length: slotsOut }, (_, i) => target.size - slotsOut + 1 + i);
+    return keptTeamsKey(target.seedTeamIds, freed);
+  }, [format, feedTargets, feedBracketId, feedEdit, slotsOut]);
+
   // The seeds follow the suggestion until edited; a new suggestion or size starts again.
-  const suggestedSeeds = useMemo(
-    () =>
-      Array.from({ length: template.size }, (_, i) =>
-        rule === "manual" ? null : (suggested[i]?.teamId ?? null),
-      ),
-    [suggested, template.size, rule],
-  );
+  const suggestedSeeds = useMemo(() => {
+    const fedTeams = new Set(fedTeamsKey.split(","));
+    const pool = suggested.filter((s) => !fedTeams.has(s.teamId));
+    return Array.from({ length: template.size }, (_, i) =>
+      rule === "manual" ? null : (pool[i]?.teamId ?? null),
+    );
+  }, [suggested, template.size, rule, fedTeamsKey]);
   const [edited, setEdited] = useState<{
     from: (string | null)[];
     seeds: (string | null)[];
@@ -487,4 +508,12 @@ export function NewBracketWizard({
       </div>
     </div>
   );
+}
+
+/** The teams a fed bracket keeps once a play-in takes over `freed` seeds, as a stable key. */
+function keptTeamsKey(seedTeamIds: (string | null)[], freed: number[]): string {
+  return seedTeamIds
+    .filter((t, i): t is string => t !== null && !freed.includes(i + 1))
+    .toSorted()
+    .join(",");
 }

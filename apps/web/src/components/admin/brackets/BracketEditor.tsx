@@ -66,6 +66,7 @@ export function BracketEditor({
   fixedSeeds,
   seedsLocked,
   played,
+  decided,
   teams,
   actions,
 }: {
@@ -77,6 +78,8 @@ export function BracketEditor({
   fixedSeeds: Record<number, string>;
   seedsLocked: boolean;
   played: boolean;
+  /** A position has an admin decision. */
+  decided: boolean;
   teams: { id: string; name: string }[];
   actions: {
     setSeeds: (seeds: (string | null)[]) => Promise<BracketAdminResult>;
@@ -207,6 +210,7 @@ export function BracketEditor({
         teams={teams}
         locked={seedsLocked}
         played={played}
+        decided={decided}
         pending={pending}
         run={run}
         actions={actions}
@@ -261,6 +265,7 @@ function SeedsCard({
   teams,
   locked,
   played,
+  decided,
   pending,
   run,
   actions,
@@ -270,6 +275,8 @@ function SeedsCard({
   teams: { id: string; name: string }[];
   locked: boolean;
   played: boolean;
+  /** A match has been decided by hand, which pins its teams until the decision is cleared. */
+  decided: boolean;
   pending: boolean;
   run: (act: Act) => Promise<boolean>;
   actions: {
@@ -296,7 +303,9 @@ function SeedsCard({
             ? played
               ? "Locked: games have been played."
               : "Locked. Unlock to change them; they lock again on their own once a game is assigned."
-            : "Change a seed, then save. The first matches update straight away."}
+            : decided
+              ? "A match has been decided by hand. Clear the decision to change the seeds."
+              : "Change a seed, then save. The first matches update straight away."}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
@@ -316,14 +325,14 @@ function SeedsCard({
           teams={teams}
           fixed={fixed}
           onChange={setSeeds}
-          disabled={locked || pending}
+          disabled={locked || decided || pending}
         />
         <div className="flex flex-wrap gap-2">
           {!locked && (
             <>
               <Button
                 size="sm"
-                disabled={!dirty || pending}
+                disabled={!dirty || decided || pending}
                 // Play-in seeds aren't picked, so they go back as empty.
                 onClick={() =>
                   run(() => actions.setSeeds(seeds.map((s, i) => (fixed[i] ? null : s))))
@@ -334,7 +343,7 @@ function SeedsCard({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={pending}
+                disabled={decided || pending}
                 onClick={async () => {
                   const r = await actions.suggestSeeds();
                   if (!r.ok) return;
@@ -425,7 +434,8 @@ function PositionRow({
         </div>
         <div className="text-xs text-muted-foreground">{p.label}</div>
       </TableCell>
-      <TableCell>
+      {/* Long "Winner of …" names wrap, so the actions column stays inside the card. */}
+      <TableCell className="whitespace-normal">
         <div className={p.side1.kind === "team" && p.side1.won ? "font-semibold" : undefined}>
           {sideName(p.side1, view)}
         </div>
@@ -433,7 +443,7 @@ function PositionRow({
           {sideName(p.side2, view)}
         </div>
       </TableCell>
-      <TableCell>
+      <TableCell className="whitespace-normal">
         {p.drawn ? "Tied" : STATUS[p.status]}
         {p.decidedByAdmin && (
           <div className="text-xs text-muted-foreground">By decision: {p.decidedReason}</div>
@@ -443,12 +453,8 @@ function PositionRow({
         )}
       </TableCell>
       <TableCell>
-        <div className="flex flex-wrap justify-end gap-2">
-          {p.legs.map((l) => (
-            <Button key={l.matchId} asChild variant="outline" size="sm">
-              <Link href={matchHref(l.matchId)}>{l.leg > 1 ? "Tiebreak" : "Open match"}</Link>
-            </Button>
-          ))}
+        <div className="flex justify-end gap-2">
+          {/* The match links come last, so they line up down the column. */}
           {p.drawn && (
             <Button
               size="sm"
@@ -480,6 +486,11 @@ function PositionRow({
               />
             )
           )}
+          {p.legs.map((l) => (
+            <Button key={l.matchId} asChild variant="outline" size="sm">
+              <Link href={matchHref(l.matchId)}>{l.leg > 1 ? "Tiebreak" : "Open match"}</Link>
+            </Button>
+          ))}
         </div>
       </TableCell>
     </TableRow>

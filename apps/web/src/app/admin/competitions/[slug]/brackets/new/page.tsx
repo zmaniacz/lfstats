@@ -56,6 +56,7 @@ export default async function NewBracketPage({ params }: { params: Promise<{ slu
               name: b.name,
               size: b.size,
               locked: b.status !== "draft",
+              seedTeamIds: b.seedTeamIds,
             }))}
           suggestSeeds={suggestSeedsAction.bind(null, comp.id)}
           preview={previewBracketAction.bind(null, comp.id)}

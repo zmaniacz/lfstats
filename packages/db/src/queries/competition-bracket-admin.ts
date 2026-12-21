@@ -15,7 +15,12 @@ import {
 } from "../schema";
 import { compareStandings } from "../lib/match-points";
 import { isPlayIn } from "../lib/bracket";
-import { loadBracket, syncBracket } from "./competition-bracket";
+import {
+  findPlayInClash,
+  loadBracket,
+  playInLinkedBrackets,
+  syncBracket,
+} from "./competition-bracket";
 import { getCompetitionStandings } from "./competition-tournament";
 import { getLbCompetitionStandings } from "./competition-laserball";
 
@@ -40,6 +45,8 @@ export interface BracketListItem {
   format: string;
   /** Only play-in positions: its winners seed another bracket. */
   isPlayIn: boolean;
+  /** The team in each seed, seed 1 first; null while empty or waiting on a play-in. */
+  seedTeamIds: (string | null)[];
   size: number;
   published: boolean;
   status: BracketStatus;
@@ -66,6 +73,7 @@ export async function listCompetitionBrackets(competitionId: string): Promise<Br
       roundName: r.roundName,
       format: b.bracket.format,
       isPlayIn: isPlayIn(b.positions),
+      seedTeamIds: b.seedTeams,
       size: b.bracket.size,
       published: b.bracket.published,
       status: b.resolved.championTeamId
@@ -291,6 +299,23 @@ export async function setBracketSeeds(
   if (await bracketHasGames(bracketId)) {
     return { ok: false, error: "Games have been played, so the seeds can't change." };
   }
+  // A decision names a team in its match; reseeding could leave it naming one that isn't.
+  const [decided] = await db
+    .select({ code: competitionBracketPosition.code })
+    .from(competitionBracketPosition)
+    .where(
+      and(
+        eq(competitionBracketPosition.bracketId, bracketId),
+        isNotNull(competitionBracketPosition.decidedTeamId),
+      ),
+    )
+    .limit(1);
+  if (decided) {
+    return {
+      ok: false,
+      error: `${decided.code} has been decided by hand. Clear the decision to change the seeds.`,
+    };
+  }
 
   // Seeds filled by a play-in stay as they are; only team seeds are replaced.
   const fromPlayIn = new Set(
@@ -298,6 +323,8 @@ export async function setBracketSeeds(
   );
   const clash = teamIds.findIndex((t, i) => t !== null && fromPlayIn.has(i + 1));
   if (clash !== -1) return { ok: false, error: `Seed ${clash + 1} comes from a play-in.` };
+  const linked = await findPlayInClash(await playInLinkedBrackets(bracketId), chosen);
+  if (linked) return { ok: false, error: linked };
 
   await db.transaction(async (tx) => {
     await tx

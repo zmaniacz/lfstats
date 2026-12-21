@@ -67,6 +67,7 @@ export default async function BracketEditorPage({
         )}
         seedsLocked={bracket.seedsLockedAt !== null}
         played={loaded.legs.some((l) => l.gamesPlayed > 0)}
+        decided={loaded.positions.some((p) => p.decidedTeamId !== null)}
         teams={teams.map((t) => ({ id: t.id, name: t.name }))}
         actions={{
           setSeeds: setSeedsAction.bind(null, ...ids),

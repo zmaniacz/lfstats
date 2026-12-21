@@ -401,7 +401,9 @@ export async function createBracket(input: CreateBracketInput): Promise<CreateBr
   }
   const outputs = input.feeds ? playInOutputs(input.positions) : [];
   if (input.feeds) {
-    const problem = await checkFeedTarget(input.competitionId, input.feeds, outputs.length);
+    const problem =
+      (await checkFeedTarget(input.competitionId, input.feeds, outputs.length)) ??
+      (await findPlayInClash([input.feeds.bracketId], seeded, input.feeds.seeds));
     if (problem) return { ok: false, error: problem };
   }
   // A play-in is shown before the bracket it feeds.
@@ -585,6 +587,59 @@ async function checkFeedTarget(
     return `Seed ${taken.map((t) => t.seed).join(", ")} of ${target.name} already comes from a play-in.`;
   }
   return null;
+}
+
+/**
+ * The brackets tied to this one by a play-in: those it feeds and those that feed it.
+ */
+export async function playInLinkedBrackets(bracketId: string): Promise<string[]> {
+  const fedBy = alias(competitionBracketPosition, "fed_by_position");
+  const [feeds, fedFrom] = await Promise.all([
+    db
+      .selectDistinct({ id: competitionBracketSeed.bracketId })
+      .from(competitionBracketSeed)
+      .innerJoin(fedBy, eq(fedBy.id, competitionBracketSeed.sourcePositionId))
+      .where(eq(fedBy.bracketId, bracketId)),
+    db
+      .selectDistinct({ id: fedBy.bracketId })
+      .from(competitionBracketSeed)
+      .innerJoin(fedBy, eq(fedBy.id, competitionBracketSeed.sourcePositionId))
+      .where(eq(competitionBracketSeed.bracketId, bracketId)),
+  ]);
+  return [...new Set([...feeds, ...fedFrom].map((r) => r.id))];
+}
+
+/**
+ * A team plays in a play-in or in the bracket it feeds, never both. Returns an error naming the
+ * first of `teamIds` already seeded into one of `bracketIds`, or null. `exceptSeeds` are seeds
+ * about to be taken over by a play-in, so whoever holds them now doesn't count.
+ */
+export async function findPlayInClash(
+  bracketIds: string[],
+  teamIds: string[],
+  exceptSeeds: number[] = [],
+): Promise<string | null> {
+  if (bracketIds.length === 0 || teamIds.length === 0) return null;
+  const rows = await db
+    .select({
+      seed: competitionBracketSeed.seed,
+      bracketId: competitionBracketSeed.bracketId,
+      team: competitionTeam.name,
+      bracket: competitionBracket.name,
+    })
+    .from(competitionBracketSeed)
+    .innerJoin(competitionTeam, eq(competitionTeam.id, competitionBracketSeed.teamId))
+    .innerJoin(competitionBracket, eq(competitionBracket.id, competitionBracketSeed.bracketId))
+    .where(
+      and(
+        inArray(competitionBracketSeed.bracketId, bracketIds),
+        inArray(competitionBracketSeed.teamId, teamIds),
+      ),
+    );
+  const clash = rows.find((r) => !exceptSeeds.includes(r.seed));
+  return clash
+    ? `${clash.team} is already in ${clash.bracket}. A team can't be in both a play-in and the bracket it feeds.`
+    : null;
 }
 
 /** How many matches deep each position is: 0 for one between two seeds. */
