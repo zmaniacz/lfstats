@@ -4,7 +4,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { listAllOAuthGrants, listApiKeys } from "@lfstats/db";
+import { getCenterList, listAllOAuthGrants, listApiKeys } from "@lfstats/db";
 import { OAuthGrantsTable } from "@/components/account/OAuthGrantsTable";
 import { isSuperAdmin } from "@/lib/auth-guards";
 import { ApiKeysClient } from "./_components/ApiKeysClient";
@@ -18,12 +18,20 @@ export default async function ApiKeysPage() {
   const session = await auth();
   if (!isSuperAdmin(session?.user?.roles)) redirect("/admin");
 
-  const [keys, grants] = await Promise.all([listApiKeys(), listAllOAuthGrants()]);
+  const [keys, grants, centerList] = await Promise.all([
+    listApiKeys(),
+    listAllOAuthGrants(),
+    getCenterList(),
+  ]);
+  const centers = centerList
+    .map((c) => ({ id: c.id, name: c.name, slug: c.slug }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 
   return (
     <div className="space-y-8">
       <ApiKeysClient
         keys={keys}
+        centers={centers}
         createAction={createApiKeyAction}
         revokeAction={revokeApiKeyAction}
       />

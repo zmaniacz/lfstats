@@ -1811,10 +1811,11 @@ export const userFavoritePlayer = pgTable(
  * needs, so a video-upload key cannot run analytics queries and a query key cannot post
  * videos. See docs/Query_API_Spec.md.
  */
-export const API_KEY_SCOPES = ["video:write", "query:read", "picture:read"] as const;
+export const API_KEY_SCOPES = ["video:write", "query:read", "picture:read", "tdf:write"] as const;
 export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
 
-// Global keys — not center-scoped. Any valid key may act for any center.
+// Keys are global, except for `tdf:write`: a key holding it must name `centerId`, and may
+// upload only TDFs recorded at that center (and for competitions it hosts).
 export const apiKey = pgTable("api_key", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
@@ -1833,6 +1834,8 @@ export const apiKey = pgTable("api_key", {
   // Per-key overrides of the query API rate limits; null = the server default.
   rateLimitPerMinute: integer("rate_limit_per_minute"),
   rateLimitPerDay: integer("rate_limit_per_day"),
+  // The one center a `tdf:write` key may upload for. Null on keys without that scope.
+  centerId: uuid("center_id").references(() => center.id),
 });
 
 /**

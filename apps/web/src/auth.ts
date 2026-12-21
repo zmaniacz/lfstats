@@ -52,8 +52,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth(() => ({
       return session;
     },
     authorized({ auth: session, request: { nextUrl } }) {
-      const isUploadRoute = UPLOAD_PATHS.some((p) => nextUrl.pathname.startsWith(p));
-      const isAdminRoute = ADMIN_PATHS.some((p) => nextUrl.pathname.startsWith(p));
+      // Whole path segments only: a bare startsWith made "/api/upload" swallow
+      // "/api/uploads", whose routes authenticate by API key, not session.
+      const under = (p: string) => nextUrl.pathname === p || nextUrl.pathname.startsWith(`${p}/`);
+      const isUploadRoute = UPLOAD_PATHS.some(under);
+      const isAdminRoute = ADMIN_PATHS.some(under);
 
       if (!isUploadRoute && !isAdminRoute) return true;
 

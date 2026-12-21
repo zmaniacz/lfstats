@@ -48,6 +48,10 @@ Upload-only access. No admin panels.
 - Upload TDF files for ingestion
 - No access to `/admin` or any management features
 
+Tools that upload without a signed-in user use an API key with `tdf:write` instead (see
+[API.md](API.md#post-apiuploads)). Only a superAdmin issues one, and it is bound to a single
+center: it uploads with the same limits as an `uploader` at that center.
+
 ---
 
 ## Permissions Matrix
