@@ -69,7 +69,10 @@ export type PositionStatus =
   | "walkover"
   /** A reset grand final that wasn't needed. */
   | "not_needed"
-  /** The match's teams disagree with the bracket and the match already has games. */
+  /**
+   * The match already has games, but its teams disagree with the bracket, or a team it should
+   * have is no longer known (an earlier result was undone after it was played).
+   */
   | "conflict";
 
 export interface ResolvedPosition {
@@ -361,12 +364,17 @@ export function resolveBracket(input: {
         winnerTeamId: other.kind === "team" ? other.teamId : null,
       };
     }
+    const played = legs.filter((l) => l.gamesPlayed > 0);
     if (side1.kind === "pending" || side2.kind === "pending") {
+      // Games played before both teams are known: an earlier result was undone after this
+      // match was played.
+      if (played.length > 0) {
+        return { ...base, status: "conflict", side1, side2, conflictLeg: played[0]! };
+      }
       return { ...base, status: "waiting", side1, side2 };
     }
 
     const teams = new Set([side1.teamId, side2.teamId]);
-    const played = legs.filter((l) => l.gamesPlayed > 0);
     const conflictLeg =
       played.find((l) => !(teams.has(l.team1Id ?? "") && teams.has(l.team2Id ?? ""))) ?? null;
     if (conflictLeg) return { ...base, status: "conflict", side1, side2, conflictLeg };

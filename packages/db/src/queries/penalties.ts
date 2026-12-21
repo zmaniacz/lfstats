@@ -18,6 +18,7 @@ import {
   sm5ScorecardMvp,
 } from "../schema";
 import { refreshGameHighlights } from "./highlights";
+import { syncBracketsForGame } from "./competition-bracket";
 import { gameScopeConditions, type GameScopeFilter } from "./scope";
 
 export type PenaltyRecord = {
@@ -173,7 +174,7 @@ export async function addPenalty(data: {
 
     return row.id;
   });
-  if (scoreValue !== 0) await refreshGameHighlights(data.gameId);
+  if (scoreValue !== 0) await afterGameResultChange(data.gameId);
   return id;
 }
 
@@ -229,7 +230,7 @@ export async function updatePenalty(
       resultGameId = existing.gameId;
     }
   });
-  if (resultGameId) await refreshGameHighlights(resultGameId);
+  if (resultGameId) await afterGameResultChange(resultGameId);
 }
 
 export async function deletePenalty(id: string): Promise<void> {
@@ -251,7 +252,7 @@ export async function deletePenalty(id: string): Promise<void> {
     await recalculateGameResult(existing.gameId, tx);
     resultGameId = existing.gameId;
   });
-  if (resultGameId) await refreshGameHighlights(resultGameId);
+  if (resultGameId) await afterGameResultChange(resultGameId);
 }
 
 // ---------------------------------------------------------------------------
@@ -388,7 +389,7 @@ export async function addTeamPenalty(data: {
 
     return row.id;
   });
-  if (scoreValue !== 0) await refreshGameHighlights(data.gameId);
+  if (scoreValue !== 0) await afterGameResultChange(data.gameId);
   return id;
 }
 
@@ -434,7 +435,7 @@ export async function updateTeamPenalty(
       resultGameId = existing.gameId;
     }
   });
-  if (resultGameId) await refreshGameHighlights(resultGameId);
+  if (resultGameId) await afterGameResultChange(resultGameId);
 }
 
 export async function deleteTeamPenalty(id: string): Promise<void> {
@@ -453,12 +454,21 @@ export async function deleteTeamPenalty(id: string): Promise<void> {
     await recalculateGameResult(existing.gameId, tx);
     resultGameId = existing.gameId;
   });
-  if (resultGameId) await refreshGameHighlights(resultGameId);
+  if (resultGameId) await afterGameResultChange(resultGameId);
 }
 
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * After a penalty changes a game's score or result, once its transaction has committed: the
+ * highlights read the scores, and a penalty can flip a bracket match.
+ */
+async function afterGameResultChange(gameId: string): Promise<void> {
+  await refreshGameHighlights(gameId);
+  await syncBracketsForGame(gameId);
+}
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 

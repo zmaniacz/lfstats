@@ -1,8 +1,8 @@
 # Brackets Spec
 
-**Status:** Design settled 2026-12-21. Build step 1 (schema, resolver, single and double elim
-generators, tests) is on branch `feat/native-brackets`: `packages/db/src/lib/bracket.ts`,
-`bracket-templates.ts` and migration `0070_native_brackets`. Nothing is wired into the app yet.
+**Status:** Design settled 2026-12-21. Build steps 1 (schema, resolver, single and double elim
+generators) and 2 (syncing results to matches) are on branch `feat/native-brackets`. No bracket
+can be created from the app yet.
 
 Finals brackets are built and run on LFstats instead of embedded from Challonge. An admin picks a
 format, seeds it from the standings, and the site creates the finals matches. As games are
@@ -248,12 +248,12 @@ admin chooses to keep them as plain finals matches.
 `resolveBracket(bracket, seeds, positions, matchResults, externalPositions)` is pure and lives in
 `packages/db/src/lib/bracket.ts`, tested like `match-points.ts`. It returns, per position:
 
-| Field            | Meaning                                                                                             |
-| ---------------- | --------------------------------------------------------------------------------------------------- |
-| `team1`/`team2`  | The resolved teams, or null with a description ("Winner of W1-2")                                   |
-| `status`         | `waiting` (a team unknown), `ready`, `in_progress`, `decided`, `walkover`, `not_needed`, `conflict` |
-| `winner`/`loser` | When decided                                                                                        |
-| `legs`           | The legs' match results, with match points for display                                              |
+| Field            | Meaning                                                                                                                                                                |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `team1`/`team2`  | The resolved teams, or null with a description ("Winner of W1-2")                                                                                                      |
+| `status`         | `waiting` (a team unknown), `ready`, `in_progress`, `decided`, `walkover`, `not_needed`, `conflict` (games played between other teams, or before both teams are known) |
+| `winner`/`loser` | When decided                                                                                                                                                           |
+| `legs`           | The legs' match results, with match points for display                                                                                                                 |
 
 and for the bracket: the champion, every placement it can give so far, and a list of conflicts.
 
@@ -284,22 +284,54 @@ banner on the bracket and on the match page.
 
 ### Syncing to matches
 
-`syncBracket(bracketId, tx)` runs `resolveBracket` and then, inside the caller's transaction:
+`syncBracket(bracketId)` (`packages/db/src/queries/competition-bracket.ts`) loads the bracket,
+resolves it, asks the pure planner `planBracketSync()` (`lib/bracket-sync.ts`) what to write,
+and applies it:
 
-- writes resolved teams onto matches that have no games (clearing them if a team is no longer
-  known);
-- creates the match for a newly needed `reset` position, and deletes an empty one that is no
-  longer needed;
-- leaves matches with games untouched and reports conflicts.
+- writes resolved teams onto matches that have nothing assigned (clearing a team that is no
+  longer known);
+- creates the match for a position that will be played and has none: a newly needed `reset`,
+  or a fixed position whose match was deleted;
+- deletes an empty match for a position that won't be played: an unneeded reset, a reset whose
+  grand final has been undone, or a walkover;
+- leaves any match with something assigned untouched (excluded games and unscored halves
+  count), and reports where it disagrees as a conflict.
 
-It is called from every path that can change a bracket match's result: `assignGameToMatch`,
-unassigning a game, `createForfeitGame`, linking and unlinking a Laserball match, excluding or
-including a game, deleting a game, the reingest restore, and every bracket edit. Each of these
-already knows the match id; a match with no `bracket_position_id` costs one indexed lookup and
-nothing more. Chomper's auto-assignment goes through `assignGameToMatch`, so the next match is
-filled before its games arrive, which auto-assignment needs.
+Each write re-checks in SQL that the match is still empty. The sync runs in its own
+transaction, after the write that triggered it has committed, under a per-bracket advisory lock
+so two results landing at once can't interleave. It always works from scratch, so running it
+again is harmless.
 
-A play-in result syncs the bracket it feeds too.
+**Scoring a leg.** An SM5 match is scored on its counted (non-excluded) games: with two games
+per match, by the match total (score + elimination bonus + penalties), a tie being a draw; with
+one, by the game's `result`. A tiebreak leg is always one game. A Laserball match is scored by
+goals over every counted half, overtime included, once both regulation halves are in; a tie stays
+a draw until an overtime half breaks it.
+
+**Where it is called.** Every path that can change a bracket match's result calls
+`syncBracketsForMatches()`, `syncBracketsForGame()` or `syncBracketsForLbMatch()` after its write:
+
+| Path                                  | Function                                                                 |
+| ------------------------------------- | ------------------------------------------------------------------------ |
+| Assigning or unassigning an SM5 game  | `assignGameToMatch`, `removeGameFromMatch` (auto-assignment included)    |
+| Recording a forfeit                   | `createForfeitGame`                                                      |
+| Filling or emptying a Laserball match | `assignLbMatchToCompetitionMatch`, `unassignLbMatchFromCompetitionMatch` |
+| Adding, removing or unlinking halves  | `addLbMatchOvertimeGame`, `removeLbMatchOvertimeGame`, `unlinkLbMatch`   |
+| Excluding a game                      | `setGameExcluded`, `markGameAsReplay`, `markGameAsAborted`               |
+| Deleting a game                       | `deleteGame` (reads the match links first)                               |
+| A penalty that changes a score        | every add/update/delete in `penalties.ts` that recalculates the result   |
+| Reingest                              | `reingestSm5Game`, the Laserball bulk reingest                           |
+
+A match in no bracket costs one indexed lookup. These hooks never throw: the triggering write has
+already happened, so a failed sync is logged and the next one catches up. Chomper's
+auto-assignment goes through `assignGameToMatch`, so the next match is filled before its games
+arrive, which auto-assignment needs.
+
+A bracket's sync also syncs every bracket it seeds through a play-in.
+
+**Hand edits.** `updateCompetitionMatchTeams` applies only the pool to a bracket match, and
+`deleteCompetitionMatch` refuses one; both return `false`. The admin match pages don't show why
+yet; the editor (build step 4) replaces those controls on bracket matches.
 
 ---
 
@@ -321,6 +353,11 @@ europe_championship_2026, ect_2020 and internationals_2026 must match what was p
 Byes are generated, never stored as positions with matches: a 10-team double elim gives seeds
 1–6 a bye, which is internationals_2026. `loser_placement` is filled in by the generators
 (double elim: losers final 3rd, the next losers round 4th, then 5th–6th, 7th–8th...).
+
+`createBracket()` (`queries/competition-bracket.ts`) writes a generated bracket: the bracket, its
+seeds, its positions, and an empty match for every fixed position, numbered in play order (each
+match after the ones it waits on, winners before losers, the grand final last). It then syncs,
+which fills the seeded teams into their first matches. A reset gets its match only when needed.
 
 **Regenerating** is allowed while no match in the bracket has a game. It deletes the bracket's
 positions and empty matches and starts again. After that, changes are made in the editor.

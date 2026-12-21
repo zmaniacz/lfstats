@@ -558,3 +558,16 @@ test("every size plays to completion and places every team", () => {
     }
   }
 });
+
+test("games played before a team is known again is a conflict", () => {
+  // W2-1 was played with A, then W1-1's result was undone.
+  const r = resolveBracket({
+    positions: four,
+    seedTeams: fourSeeds,
+    legs: [leg("W1-2", "B", "C", "team1"), leg("W2-1", "A", "B", "team1")],
+  });
+  const final = r.positions.get("W2-1")!;
+  assert.equal(final.status, "conflict");
+  assert.equal(final.conflictLeg?.matchId, "W2-1-1");
+  assert.equal(r.championTeamId, null);
+});

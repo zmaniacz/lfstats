@@ -5,6 +5,7 @@ import { db } from "../client";
 import { competition, game, gameTag, gameTagAssignment, center } from "../schema";
 import { eq, and, ne, gte, lte, desc, asc, sql, inArray } from "drizzle-orm";
 import { slugify, resolveUniqueSlug } from "../lib/slug";
+import { syncBracketsForGame } from "./competition-bracket";
 
 // ---------------------------------------------------------------------------
 // Competition types
@@ -456,16 +457,21 @@ export async function getTagsForGame(gameId: string): Promise<GameTagListItem[]>
 // Game exclude toggle
 // ---------------------------------------------------------------------------
 
+// An excluded game stops counting towards its match, so each of these re-syncs its bracket.
+
 export async function setGameExcluded(id: string, exclude: boolean): Promise<void> {
   await db.update(game).set({ exclude }).where(eq(game.id, id));
+  await syncBracketsForGame(id);
 }
 
 export async function markGameAsReplay(id: string): Promise<void> {
   await db.update(game).set({ outcome: "replay", exclude: true }).where(eq(game.id, id));
+  await syncBracketsForGame(id);
 }
 
 export async function markGameAsAborted(id: string): Promise<void> {
   await db.update(game).set({ outcome: "aborted", exclude: true }).where(eq(game.id, id));
+  await syncBracketsForGame(id);
 }
 
 export async function removeGameFromCompetition(gameId: string): Promise<void> {

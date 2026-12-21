@@ -4,6 +4,11 @@
 import { and, asc, desc, eq, inArray, isNull, ne, not, sql } from "drizzle-orm";
 import { db } from "../client";
 import { center, game, lbGameTeam, lbMatch, lbMatchGame, lbScorecard } from "../schema";
+import {
+  competitionMatchIdForLbMatch,
+  syncBracketsForLbMatch,
+  syncBracketsForMatches,
+} from "./competition-bracket";
 import { getLbGameReplayData } from "./laserball";
 import type {
   LbGameDetailTeam,
@@ -407,7 +412,9 @@ export async function linkLbMatch(
 }
 
 export async function unlinkLbMatch(matchId: string): Promise<void> {
+  const competitionMatchId = await competitionMatchIdForLbMatch(matchId);
   await db.delete(lbMatch).where(eq(lbMatch.id, matchId));
+  if (competitionMatchId) await syncBracketsForMatches([competitionMatchId]);
 }
 
 export type LbMatchOvertimePairing = {
@@ -456,6 +463,7 @@ export async function addLbMatchOvertimeGame(
     side1GameTeamId: pairing.side1TeamId,
     side2GameTeamId: pairing.side2TeamId,
   });
+  await syncBracketsForLbMatch(matchId);
 }
 
 /**
@@ -490,6 +498,7 @@ export async function removeLbMatchOvertimeGame(matchId: string, gameId: string)
     }
     await tx.update(lbScorecard).set({ isMercenary: false }).where(eq(lbScorecard.gameId, gameId));
   });
+  await syncBracketsForLbMatch(matchId);
 }
 
 // ---------------------------------------------------------------------------

@@ -54,6 +54,7 @@ import type {
   CompetitionGameType,
   CompetitionState,
 } from "./admin";
+import { getMatchBracketPosition, syncBracketsForMatches } from "./competition-bracket";
 import { enqueueMatchGame } from "./notifications";
 import type { GameScopeFilter } from "./scope";
 import { slugify, resolveUniqueSlug } from "../lib/slug";
@@ -1163,8 +1164,12 @@ export async function createCompetitionMatch(data: {
 /**
  * Deletes a match and closes the gap it leaves, so the round's matches stay numbered 1-N
  * (match numbers are the per-round sequence admins see and reorder).
+ *
+ * A bracket match is refused (returns false): the bracket would only create it again. It is
+ * removed through the bracket instead. See docs/Brackets_Spec.md.
  */
-export async function deleteCompetitionMatch(id: string): Promise<void> {
+export async function deleteCompetitionMatch(id: string): Promise<boolean> {
+  if (await getMatchBracketPosition(id)) return false;
   await db.transaction(async (tx) => {
     const [deleted] = await tx
       .delete(competitionMatch)
@@ -1190,8 +1195,13 @@ export async function deleteCompetitionMatch(id: string): Promise<void> {
         .where(eq(competitionMatch.id, m.id));
     }
   });
+  return true;
 }
 
+/**
+ * Sets a match's teams (and pool). A bracket match's teams come from its bracket, so for one
+ * only the pool is applied and this returns false.
+ */
 export async function updateCompetitionMatchTeams(
   id: string,
   data: {
@@ -1204,8 +1214,18 @@ export async function updateCompetitionMatchTeams(
     team2Partner2Id?: string | null;
     poolId?: string | null;
   },
-): Promise<void> {
+): Promise<boolean> {
+  if (await getMatchBracketPosition(id)) {
+    if (data.poolId !== undefined) {
+      await db
+        .update(competitionMatch)
+        .set({ poolId: data.poolId })
+        .where(eq(competitionMatch.id, id));
+    }
+    return false;
+  }
   await db.update(competitionMatch).set(data).where(eq(competitionMatch.id, id));
+  return true;
 }
 
 export async function updateCompetitionMatchSchedule(
@@ -1497,10 +1517,15 @@ export async function assignGameToMatch(
   }
 
   await enqueueMatchGame(matchId, { gameId });
+  await syncBracketsForMatches([matchId]);
 }
 
 export async function removeGameFromMatch(matchGameId: string): Promise<void> {
-  await db.delete(competitionMatchGame).where(eq(competitionMatchGame.id, matchGameId));
+  const deleted = await db
+    .delete(competitionMatchGame)
+    .where(eq(competitionMatchGame.id, matchGameId))
+    .returning({ matchId: competitionMatchGame.matchId });
+  await syncBracketsForMatches(deleted.map((d) => d.matchId));
 }
 
 export async function getUnassignedCompetitionGames(
@@ -3841,6 +3866,7 @@ export async function createForfeitGame(data: {
   });
 
   await enqueueMatchGame(data.matchId, { gameId, forfeit: true });
+  await syncBracketsForMatches([data.matchId]);
 }
 
 // ---------------------------------------------------------------------------
