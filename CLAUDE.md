@@ -36,6 +36,7 @@ The specs live in /docs — see [docs/README.md](docs/README.md) for the full in
 - Scorecard_Table_Spec.md — per-player stat definitions
 - Laserball_Scorecard_Table_Spec.md — per-stat definitions for the lb_scorecard table
 - Competition_Structure.md — competition/tournament tables, standings, mercenary rules
+- Brackets_Spec.md — draft design for native finals brackets replacing Challonge
 - Legacy_Migration_TDF_Events.md — the completed (closed) migration of TDF-based legacy events
 - Legacy_Migration_PDF_Games.md — pre-TDF games from PDF scorecards: sm5_pdf_* tables, synthetic players
 - Legacy_Migration_PDF_Events.md — the completed (closed) rebuild of PDF-era competitive events

@@ -7,6 +7,8 @@ export { isOvertimeHalf } from "./lib/lb-match-points";
 export * from "./lib/highlights/detectors";
 export * from "./lib/notifications";
 export * from "./lib/oauth";
+export * from "./lib/bracket";
+export * from "./lib/bracket-templates";
 export * from "./lib/rating";
 export * from "./lib/synthetic-ipl-id";
 export * from "./queries/admin";
