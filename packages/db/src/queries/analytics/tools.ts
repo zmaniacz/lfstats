@@ -39,7 +39,7 @@ export const MCP_INSTRUCTIONS = `LFstats records Space Marines 5 (SM5) and Laser
 How to use these tools:
 - Players: pass callsigns straight to the tools. If a tool returns error code "ambiguous_player" (or resolve says "ambiguous"), ask the user which player they mean, using the candidates' home_center, games_played and last_played, then retry with that player's ipl_id. Never pick one yourself.
 - Centers ("sites", "arenas") and competitions ("events", "tournaments"): call lfstats_resolve first; the other tools take them as slugs. With no name to resolve ("which tournaments ran this year?"), call lfstats_list.
-- Who won, or where a team finished: lfstats_competition gives standings; for a competition with finals, the winner is whoever won the finals games in its schedule, not the top of the standings.
+- Who won, or where a team finished: lfstats_competition gives standings; when it also returns brackets, each bracket's champion and placements answer it directly. Otherwise, for a competition with finals, the winner is whoever won the finals games in its schedule, not the top of the standings.
 - "Who is the best / highest ranked player" with no metric named: lfstats_rankings (the global rating). "Best at X" for a metric, center, position or competition: lfstats_leaderboard.
 - Positions are commander, heavy, scout, ammo and medic. "MVP" means the per-game MVP points score; higher is better.
 - Relative dates: use scope.date_range.preset (last_30_days, last_90_days, last_365_days, this_year, last_year, all_time) rather than computing dates.
@@ -132,7 +132,7 @@ export function mcpTools(): McpTool[] {
       name: "lfstats_competition",
       title: "Competition",
       description:
-        "One competition (tournament, league or event): its dates, host, format and standings. Team competitions rank teams with match and game records and points; solo competitions rank players. Standings leave out finals rounds, so for 'who won' also pass include_schedule and read the finals games. include_rosters adds each team's players. Takes a competition slug from lfstats_resolve or lfstats_list. For player stats inside a competition use lfstats_leaderboard or lfstats_player_stats with scope.competitions.",
+        "One competition (tournament, league or event): its dates, host, format and standings. Team competitions rank teams with match and game records and points; solo competitions rank players. Standings leave out finals rounds: when the result has brackets, their champion and placements say who won; otherwise pass include_schedule and read the finals games. include_rosters adds each team's players. Takes a competition slug from lfstats_resolve or lfstats_list. For player stats inside a competition use lfstats_leaderboard or lfstats_player_stats with scope.competitions.",
       schema: CompetitionToolSchema,
       run: ({ slug, ...options }: z.infer<typeof CompetitionToolSchema>) =>
         getCompetitionDetail(slug, options),

@@ -8,6 +8,7 @@ import Link from "next/link";
 import {
   getCompetitionBySlug,
   getCompetitionMatchById,
+  getMatchBracketInfo,
   getMatchGameAssignments,
   getUnassignedCompetitionGames,
   getCompetitionTeams,
@@ -66,11 +67,12 @@ export default async function MatchDetailPage({
   const comp = await getCompetition(slug);
   if (!comp) notFound();
 
-  const [match, assignments, unassignedGames, teams] = await Promise.all([
+  const [match, assignments, unassignedGames, teams, bracketInfo] = await Promise.all([
     getMatch(matchId),
     getMatchGameAssignments(matchId),
     getUnassignedCompetitionGames(comp.id),
     getCompetitionTeams(comp.id),
+    getMatchBracketInfo(matchId),
   ]);
 
   if (!match) notFound();
@@ -86,7 +88,24 @@ export default async function MatchDetailPage({
   const boundUpdateTeams = updateMatchTeamsAction.bind(null, comp.id, matchId);
   const boundUpdateSchedule = updateMatchScheduleAction.bind(null, comp.id, matchId);
 
-  const teamsCard = (
+  const teamsCard = bracketInfo ? (
+    <Card>
+      <CardHeader>
+        <CardTitle>Teams</CardTitle>
+      </CardHeader>
+      <CardContent className="text-sm">
+        This is {bracketInfo.code}
+        {bracketInfo.leg > 1 ? ` (tiebreak ${bracketInfo.leg - 1})` : ""} in the{" "}
+        <Link
+          href={`/admin/competitions/${comp.slug}/brackets/${bracketInfo.bracketId}`}
+          className="underline"
+        >
+          {bracketInfo.bracketName}
+        </Link>{" "}
+        bracket, which sets its teams as earlier results come in. Assign games here as usual.
+      </CardContent>
+    </Card>
+  ) : (
     <Card>
       <CardHeader>
         <CardTitle>Teams</CardTitle>

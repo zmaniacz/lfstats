@@ -45,6 +45,7 @@ import {
   type CompetitionRoundType,
   type CompetitionScheduleTeam,
 } from "./competition-tournament";
+import { syncBracketsForMatches } from "./competition-bracket";
 import { linkLbMatch } from "./lb-match";
 import { enqueueMatchGame } from "./notifications";
 
@@ -759,6 +760,7 @@ export async function assignLbMatchToCompetitionMatch(
     await stampLbMercenaries(tx, lbMatchId);
   });
   await enqueueMatchGame(competitionMatchId, { lbMatchId });
+  await syncBracketsForMatches([competitionMatchId]);
   return { ok: true };
 }
 
@@ -846,6 +848,7 @@ export async function unassignLbMatchFromCompetitionMatch(
         ),
       );
   });
+  await syncBracketsForMatches([competitionMatchId]);
 }
 
 /**

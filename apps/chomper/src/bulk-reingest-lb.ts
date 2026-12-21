@@ -22,6 +22,7 @@ import {
   upsertPlayerCallsignHistoryBulk,
   upsertPlayersBulk,
   upsertBattlesuitsBulk,
+  syncBracketsForGame,
 } from "@lfstats/db";
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -507,6 +508,8 @@ async function reingestLb(
       }
     }
   });
+  // The half's goals may have changed, or its match link dropped.
+  await syncBracketsForGame(existingGameId);
 }
 
 // Worker pool

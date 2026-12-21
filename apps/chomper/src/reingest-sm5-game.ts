@@ -15,6 +15,7 @@ import {
   getScorecardsIsMercenaryForReingest,
   getTeamPenaltiesForReingest,
   refreshGameHighlights,
+  syncBracketsForGame,
 } from "@lfstats/db";
 import { parseGameStartTime } from "./ingester.js";
 import { calculateMvpForModels } from "./mvp.js";
@@ -217,5 +218,7 @@ export async function reingestSm5Game(
   }
 
   await refreshGameHighlights(gameId);
+  // The match assignment is restored with the game, but its scores may have changed.
+  await syncBracketsForGame(gameId);
   return { status: "reingested" };
 }

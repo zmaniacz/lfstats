@@ -12,6 +12,7 @@ Specifications and design docs for the LFstats monorepo. Start here.
 | Look up an SM5 per-player stat              | [Scorecard_Table_Spec.md](Scorecard_Table_Spec.md)                             |
 | Look up a Laserball per-player stat         | [Laserball_Scorecard_Table_Spec.md](Laserball_Scorecard_Table_Spec.md)         |
 | Work on tournaments, standings, or rosters  | [Competition_Structure.md](Competition_Structure.md)                           |
+| Work on finals brackets                     | [Brackets_Spec.md](Brackets_Spec.md)                                           |
 | See how legacy events were migrated         | [Legacy_Migration_TDF_Events.md](Legacy_Migration_TDF_Events.md)               |
 | See how PDF-scorecard games were migrated   | [Legacy_Migration_PDF_Games.md](Legacy_Migration_PDF_Games.md)                 |
 | See how PDF-era events were rebuilt         | [Legacy_Migration_PDF_Events.md](Legacy_Migration_PDF_Events.md)               |
@@ -51,6 +52,8 @@ Specifications and design docs for the LFstats monorepo. Start here.
   column, with references to the PHP reference implementation.
 - **[Competition_Structure.md](Competition_Structure.md)** — competition, team, roster, round,
   pool, and match tables; points derivation; mercenary rules.
+- **[Brackets_Spec.md](Brackets_Spec.md)** — draft design for native finals brackets (single and
+  double elim, resets, byes, play-ins, custom) replacing the Challonge embed.
 - **[Legacy_Migration_TDF_Events.md](Legacy_Migration_TDF_Events.md)** — the completed migration
   of TDF-based competitive events from the legacy database: method, verification, and what was
   deliberately left different. Closed 2026-10-17; a historical reference.

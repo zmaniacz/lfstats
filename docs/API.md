@@ -589,6 +589,67 @@ score fields are goals: `team1Goals`, `team2Goals` and `goalDifferential` in pla
 `team1Score`, `team2Score` and `scoreDifferential`. Ordering and the skipping of halves with
 neither a scheduled time nor a game match the SM5 route.
 
+## `GET /api/competitions/[slug]/brackets`
+
+A competition's published finals brackets, in display order, from `getCompetitionBracketsApi` in
+`packages/db/src/queries/competition-bracket-view.ts`. `404` if the slug doesn't match a
+competition; `[]` when it has no published bracket (older events link a Challonge bracket instead,
+`challongeLink` on the competition). Teams are keyed by slug and positions by code; no internal
+ids are exposed.
+
+```jsonc
+[
+  {
+    "name": "Championship",
+    "gameType": "sm5", // sm5 | lb
+    "champion": "syra", // team slug, null until decided
+    "placements": [
+      { "team": "syra", "placement": 1 },
+      { "team": "utah", "placement": 2 },
+    ],
+    "teams": {
+      "syra": { "name": "Hidden Valley Sanch", "shortName": "SYRA", "logoUrl": "https://…" },
+    },
+    "positions": [
+      {
+        "code": "W2-1",
+        "section": "winners", // play_in | winners | losers | grand_final | third_place | placement
+        "column": 2,
+        "row": 1,
+        "label": "Winners Final",
+        "status": "decided", // waiting | ready | in_progress | decided | walkover | not_needed | conflict
+        "side1": { "kind": "team", "team": "syra", "seed": 1, "score": 81200 },
+        "side2": { "kind": "pending", "description": "Winner of W1-2" }, // or { "kind": "bye" }
+        "winner": "syra",
+        "drawn": false,
+        "matchNumber": 12,
+        "scheduledAt": "2026-07-18T15:00:00.000Z", // center-local wall clock, despite the Z
+        "legs": [
+          {
+            "leg": 1,
+            "matchNumber": 12,
+            "side1Score": 81200,
+            "side2Score": 74100,
+            "gamesPlayed": 2,
+          },
+        ],
+        "decidedByAdmin": false,
+        "decidedReason": null,
+        "feeds": [{ "slot": 1, "from": "W1-1", "kind": "winner" }],
+      },
+    ],
+  },
+]
+```
+
+- **`score`** is the SM5 match total (game points plus match bonus) or Laserball goals; null
+  until played. `legs` has a second entry when a drawn match went to a one-game tiebreak.
+- **`placements`** fill in as teams are knocked out; `champion` and place 2 come from the final
+  (or the grand final, when no reset was needed). A play-in bracket has no champion or
+  placements: its winners become seeds of another bracket.
+- **`feeds`** say which position's winner or loser fills each slot, for drawing connector lines.
+- `decidedByAdmin` marks a position an admin decided over the match result, with the reason.
+
 ## `GET /api/competitions/[slug]/standings`
 
 Competition standings/leaderboard, keyed by competition slug. `404` if the slug doesn't match a

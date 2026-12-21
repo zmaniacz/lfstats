@@ -105,6 +105,58 @@ export const competitionStateEnum = pgEnum("competition_state", [
   "completed",
 ]);
 
+// Finals brackets: see docs/Brackets_Spec.md.
+// The template a bracket was generated from. Nothing reads it after generation except the editor.
+export const competitionBracketFormatEnum = pgEnum("competition_bracket_format", [
+  "single_elim",
+  "double_elim",
+  "page",
+  "stepladder",
+  "custom",
+]);
+
+// Double elim: `reset` adds a second grand final, played only if the losers-bracket team wins the
+// first. `none` for every other format.
+export const competitionBracketGrandFinalEnum = pgEnum("competition_bracket_grand_final", [
+  "single",
+  "reset",
+  "none",
+]);
+
+export const competitionBracketSeedingRuleEnum = pgEnum("competition_bracket_seeding_rule", [
+  "standings",
+  "pool_winners_first",
+  "manual",
+]);
+
+export const competitionBracketSeedSourceEnum = pgEnum("competition_bracket_seed_source", [
+  "team",
+  "standings",
+  "bracket_winner",
+  "bracket_loser",
+]);
+
+export const competitionBracketSectionEnum = pgEnum("competition_bracket_section", [
+  "play_in",
+  "winners",
+  "losers",
+  "grand_final",
+  "third_place",
+  "placement",
+]);
+
+export const competitionBracketSlotSourceEnum = pgEnum("competition_bracket_slot_source", [
+  "seed",
+  "winner",
+  "loser",
+  "bye",
+]);
+
+export const competitionBracketConditionEnum = pgEnum("competition_bracket_condition", [
+  "always",
+  "reset",
+]);
+
 export const videoSourceEnum = pgEnum("video_source", ["admin", "api"]);
 
 // ---------------------------------------------------------------------------
@@ -477,10 +529,22 @@ export const competitionMatch = pgTable(
     team2Partner2Id: uuid("team2_partner2_id").references(() => competitionTeam.id),
     game1ScheduledStartTime: timestamp("game1_scheduled_start_time"),
     game2ScheduledStartTime: timestamp("game2_scheduled_start_time"),
+    // The bracket position this match is played for, and which leg: 1 for the match itself,
+    // 2 for an admin-added tiebreak. Null outside a bracket. SET NULL so deleting a bracket
+    // never deletes a match that has games — see docs/Brackets_Spec.md.
+    bracketPositionId: uuid("bracket_position_id"),
+    bracketLeg: integer("bracket_leg"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (t) => [
     unique().on(t.roundId, t.matchNumber),
+    unique("competition_match_bracket_position_leg_unique").on(t.bracketPositionId, t.bracketLeg),
+    // Named by hand: the generated name is over Postgres's 63-character limit.
+    foreignKey({
+      name: "competition_match_bracket_position_id_fk",
+      columns: [t.bracketPositionId],
+      foreignColumns: [competitionBracketPosition.id],
+    }).onDelete("set null"),
     index("competition_match_competition_id_idx").on(t.competitionId),
     // No team may appear twice in one match. Null slots (unscheduled) are ignored.
     check(
@@ -495,6 +559,187 @@ export const competitionMatch = pgTable(
         and ${t.team2Partner2Id} <> ${t.team1Id} and ${t.team2Partner2Id} <> ${t.team2Id}
         and ${t.team2Partner2Id} <> ${t.team1PartnerId} and ${t.team2Partner2Id} <> ${t.team2PartnerId}
         and ${t.team1Partner2Id} <> ${t.team2Partner2Id}`,
+    ),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// Finals brackets (docs/Brackets_Spec.md)
+// ---------------------------------------------------------------------------
+
+export const competitionBracket = pgTable(
+  "competition_bracket",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    competitionId: uuid("competition_id")
+      .notNull()
+      .references(() => competition.id, { onDelete: "cascade" }),
+    // The round the bracket's matches are created in (a finals or wildcard round).
+    roundId: uuid("round_id")
+      .notNull()
+      .references(() => competitionRound.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    format: competitionBracketFormatEnum("format").notNull(),
+    size: integer("size").notNull(),
+    grandFinal: competitionBracketGrandFinalEnum("grand_final").notNull().default("none"),
+    thirdPlace: boolean("third_place").notNull().default(false),
+    gamesPerMatch: integer("games_per_match").notNull().default(2),
+    seedingRule: competitionBracketSeedingRuleEnum("seeding_rule").notNull().default("standings"),
+    // The standings to seed from; null = the whole competition.
+    seedingRoundId: uuid("seeding_round_id").references(() => competitionRound.id, {
+      onDelete: "set null",
+    }),
+    seedsLockedAt: timestamp("seeds_locked_at"),
+    published: boolean("published").notNull().default(false),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    unique().on(t.competitionId, t.name),
+    index("competition_bracket_round_id_idx").on(t.roundId),
+    check("competition_bracket_size_check", sql`${t.size} >= 2`),
+    check("competition_bracket_games_per_match_check", sql`${t.gamesPerMatch} in (1, 2)`),
+  ],
+);
+
+export const competitionBracketPosition = pgTable(
+  "competition_bracket_position",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bracketId: uuid("bracket_id").notNull(),
+    // Structural code: W2-1, L3-2, GF, GF2, 3P.
+    code: text("code").notNull(),
+    section: competitionBracketSectionEnum("section").notNull(),
+    column: integer("column").notNull(),
+    row: integer("row").notNull(),
+    // Null = the default label from the section and column (defaultPositionLabel()).
+    label: text("label"),
+    slot1Source: competitionBracketSlotSourceEnum("slot1_source").notNull(),
+    slot1Seed: integer("slot1_seed"),
+    slot1PositionId: uuid("slot1_position_id"),
+    slot2Source: competitionBracketSlotSourceEnum("slot2_source").notNull(),
+    slot2Seed: integer("slot2_seed"),
+    slot2PositionId: uuid("slot2_position_id"),
+    condition: competitionBracketConditionEnum("condition").notNull().default("always"),
+    conditionPositionId: uuid("condition_position_id"),
+    // Final placement of this position's loser, when that loser is eliminated here.
+    loserPlacement: integer("loser_placement"),
+    // Overrides the bracket's games_per_match.
+    gamesPerMatch: integer("games_per_match"),
+    // An admin's decision on who advances, over the match result.
+    decidedTeamId: uuid("decided_team_id"),
+    decidedReason: text("decided_reason"),
+    decidedBy: text("decided_by"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    unique().on(t.bracketId, t.code),
+    // FKs named by hand where the generated name is over Postgres's 63-character limit.
+    foreignKey({
+      name: "cbp_bracket_id_fk",
+      columns: [t.bracketId],
+      foreignColumns: [competitionBracket.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "cbp_decided_team_id_fk",
+      columns: [t.decidedTeamId],
+      foreignColumns: [competitionTeam.id],
+      // Deleting the team undoes the decision; the reason is left behind, unread.
+    }).onDelete("set null"),
+    // Self-references. Default NO ACTION: a position another one feeds from can't be deleted
+    // on its own, while deleting the whole bracket (one cascading statement) still works.
+    foreignKey({
+      name: "cbp_slot1_position_id_fk",
+      columns: [t.slot1PositionId],
+      foreignColumns: [t.id],
+    }),
+    foreignKey({
+      name: "cbp_slot2_position_id_fk",
+      columns: [t.slot2PositionId],
+      foreignColumns: [t.id],
+    }),
+    foreignKey({
+      name: "cbp_condition_position_id_fk",
+      columns: [t.conditionPositionId],
+      foreignColumns: [t.id],
+    }),
+    check(
+      "cbp_slot1_source_check",
+      sql`(${t.slot1Source} = 'seed') = (${t.slot1Seed} is not null)
+        and (${t.slot1Source} in ('winner', 'loser')) = (${t.slot1PositionId} is not null)`,
+    ),
+    check(
+      "cbp_slot2_source_check",
+      sql`(${t.slot2Source} = 'seed') = (${t.slot2Seed} is not null)
+        and (${t.slot2Source} in ('winner', 'loser')) = (${t.slot2PositionId} is not null)`,
+    ),
+    check(
+      "cbp_condition_check",
+      sql`(${t.condition} = 'reset') = (${t.conditionPositionId} is not null)`,
+    ),
+    check(
+      "cbp_not_self_check",
+      sql`${t.slot1PositionId} <> ${t.id} and ${t.slot2PositionId} <> ${t.id}
+        and ${t.conditionPositionId} <> ${t.id}`,
+    ),
+    check(
+      "cbp_decided_reason_check",
+      sql`${t.decidedTeamId} is null or ${t.decidedReason} is not null`,
+    ),
+    check(
+      "cbp_games_per_match_check",
+      sql`${t.gamesPerMatch} is null or ${t.gamesPerMatch} in (1, 2)`,
+    ),
+  ],
+);
+
+export const competitionBracketSeed = pgTable(
+  "competition_bracket_seed",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bracketId: uuid("bracket_id")
+      .notNull()
+      .references(() => competitionBracket.id, { onDelete: "cascade" }),
+    seed: integer("seed").notNull(),
+    source: competitionBracketSeedSourceEnum("source").notNull(),
+    // The seeded team. Null for a bracket_winner/bracket_loser seed (resolved from the other
+    // bracket) and for a seed not filled in yet.
+    // Deleting the team empties the seed, to be filled again.
+    teamId: uuid("team_id").references(() => competitionTeam.id, { onDelete: "set null" }),
+    // `standings`: which standings (round null = whole competition), which pool, which rank.
+    standingsRoundId: uuid("standings_round_id"),
+    standingsPoolId: uuid("standings_pool_id"),
+    standingsRank: integer("standings_rank"),
+    // `bracket_winner`/`bracket_loser`: a position in another bracket (a play-in).
+    sourcePositionId: uuid("source_position_id"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    unique().on(t.bracketId, t.seed),
+    // FKs named by hand: the generated names are over Postgres's 63-character limit.
+    foreignKey({
+      name: "cbs_standings_round_id_fk",
+      columns: [t.standingsRoundId],
+      foreignColumns: [competitionRound.id],
+    }).onDelete("set null"),
+    foreignKey({
+      name: "cbs_standings_pool_id_fk",
+      columns: [t.standingsPoolId],
+      foreignColumns: [competitionPool.id],
+    }).onDelete("set null"),
+    foreignKey({
+      name: "cbs_source_position_id_fk",
+      columns: [t.sourcePositionId],
+      foreignColumns: [competitionBracketPosition.id],
+    }),
+    uniqueIndex("competition_bracket_seed_team_idx")
+      .on(t.bracketId, t.teamId)
+      .where(sql`${t.teamId} is not null`),
+    check("competition_bracket_seed_positive_check", sql`${t.seed} >= 1`),
+    check(
+      "competition_bracket_seed_source_check",
+      sql`(${t.source} = 'standings') = (${t.standingsRank} is not null)
+        and (${t.source} in ('bracket_winner', 'bracket_loser')) = (${t.sourcePositionId} is not null)`,
     ),
   ],
 );
@@ -2000,6 +2245,7 @@ export const notificationKindEnum = pgEnum("notification_kind", [
   "test",
   "match_game",
   "auto_assign_review",
+  "bracket_matchup",
 ]);
 
 /** One browser on one device. The endpoint is a bearer secret: never log it. */

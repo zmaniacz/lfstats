@@ -2,9 +2,18 @@
 // Copyright (C) 2015 Russell Lewis
 
 import { db } from "../client";
-import { competition, game, gameTag, gameTagAssignment, center } from "../schema";
+import {
+  center,
+  competition,
+  competitionBracket,
+  competitionBracketSeed,
+  game,
+  gameTag,
+  gameTagAssignment,
+} from "../schema";
 import { eq, and, ne, gte, lte, desc, asc, sql, inArray } from "drizzle-orm";
 import { slugify, resolveUniqueSlug } from "../lib/slug";
+import { syncBracketsForGame } from "./competition-bracket";
 
 // ---------------------------------------------------------------------------
 // Competition types
@@ -290,7 +299,19 @@ export async function updateCompetition(
 }
 
 export async function deleteCompetition(id: string): Promise<void> {
-  await db.delete(competition).where(eq(competition.id, id));
+  await db.transaction(async (tx) => {
+    // Brackets first, seeds before positions: a bracket seeded from another bracket's position
+    // would otherwise block the cascade, depending on the order Postgres runs it in.
+    const brackets = tx
+      .select({ id: competitionBracket.id })
+      .from(competitionBracket)
+      .where(eq(competitionBracket.competitionId, id));
+    await tx
+      .delete(competitionBracketSeed)
+      .where(inArray(competitionBracketSeed.bracketId, brackets));
+    await tx.delete(competitionBracket).where(eq(competitionBracket.competitionId, id));
+    await tx.delete(competition).where(eq(competition.id, id));
+  });
 }
 
 export async function bulkAssignGamesToCompetition(
@@ -456,16 +477,21 @@ export async function getTagsForGame(gameId: string): Promise<GameTagListItem[]>
 // Game exclude toggle
 // ---------------------------------------------------------------------------
 
+// An excluded game stops counting towards its match, so each of these re-syncs its bracket.
+
 export async function setGameExcluded(id: string, exclude: boolean): Promise<void> {
   await db.update(game).set({ exclude }).where(eq(game.id, id));
+  await syncBracketsForGame(id);
 }
 
 export async function markGameAsReplay(id: string): Promise<void> {
   await db.update(game).set({ outcome: "replay", exclude: true }).where(eq(game.id, id));
+  await syncBracketsForGame(id);
 }
 
 export async function markGameAsAborted(id: string): Promise<void> {
   await db.update(game).set({ outcome: "aborted", exclude: true }).where(eq(game.id, id));
+  await syncBracketsForGame(id);
 }
 
 export async function removeGameFromCompetition(gameId: string): Promise<void> {

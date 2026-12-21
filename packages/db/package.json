@@ -9,7 +9,8 @@
     "./lib/notifications": "./src/lib/notifications.ts",
     "./lib/team-logos": "./src/lib/team-logos.ts",
     "./analytics": "./src/analytics.ts",
-    "./lib/tdf": "./src/lib/tdf.ts"
+    "./lib/tdf": "./src/lib/tdf.ts",
+    "./lib/bracket": "./src/lib/bracket.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -31,6 +32,7 @@
     "backfill-solo-format": "tsx --env-file=.env src/scripts/backfill-solo-format.ts",
     "backfill-competition-category": "tsx --env-file=.env src/scripts/backfill-competition-category.ts",
     "create-lb-tournament": "tsx --env-file=.env src/scripts/create-lb-tournament.ts",
+    "create-bracket": "tsx --env-file=.env src/scripts/create-bracket.ts",
     "rating-bakeoff": "tsx --env-file=.env src/scripts/rating/bakeoff.ts",
     "recalc-rating": "tsx --env-file=.env src/scripts/recalc-rating.ts",
     "lint": "oxlint",

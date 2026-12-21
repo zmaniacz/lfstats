@@ -190,6 +190,11 @@ function SortableMatch({
               {match.team1Name} vs {match.team2Name}
             </span>
             <div className="flex gap-1">
+              {match.bracketCode && (
+                <Badge variant="secondary" className="text-xs">
+                  {match.bracketCode}
+                </Badge>
+              )}
               {match.poolName && (
                 <Badge variant="outline" className="text-xs">
                   {match.poolName}
@@ -215,9 +220,18 @@ function SortableMatch({
       </div>
       {!isEditingTeams && (
         <div className="flex items-center gap-1">
-          <Button variant="outline" size="sm" onClick={() => setIsEditingTeams(true)}>
-            Edit Teams
-          </Button>
+          {match.bracketId ? (
+            // A bracket match's teams come from the bracket, and it goes when the bracket does.
+            <Button asChild variant="outline" size="sm">
+              <Link href={`/admin/competitions/${competitionSlug}/brackets/${match.bracketId}`}>
+                Bracket
+              </Link>
+            </Button>
+          ) : (
+            <Button variant="outline" size="sm" onClick={() => setIsEditingTeams(true)}>
+              Edit Teams
+            </Button>
+          )}
           <Button asChild variant="outline" size="sm">
             <Link
               href={`/admin/competitions/${competitionSlug}/rounds/${roundId}/matches/${match.id}`}
@@ -225,12 +239,14 @@ function SortableMatch({
               Edit Match
             </Link>
           </Button>
-          <DeleteEntityButton
-            id={match.id}
-            label={`Match ${match.matchNumber}: ${match.team1Name} vs ${match.team2Name}`}
-            description="This removes the match and any assigned game links."
-            action={deleteAction}
-          />
+          {!match.bracketId && (
+            <DeleteEntityButton
+              id={match.id}
+              label={`Match ${match.matchNumber}: ${match.team1Name} vs ${match.team2Name}`}
+              description="This removes the match and any assigned game links."
+              action={deleteAction}
+            />
+          )}
         </div>
       )}
     </div>

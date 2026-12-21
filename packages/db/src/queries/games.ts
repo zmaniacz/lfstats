@@ -29,6 +29,7 @@ import {
 import { eq, and, asc, desc, inArray, isNull, sql, SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { gameScopeConditions, type GameScopeFilter } from "./scope";
+import { competitionMatchIdsForGame, syncBracketsForMatches } from "./competition-bracket";
 import { mvpComponentModelCondition, mvpPointsSql, type MvpModelRef } from "./mvp-models";
 
 export type GameListFilters = {
@@ -1036,7 +1037,10 @@ export async function getGameCenterId(id: string): Promise<string | null> {
 }
 
 export async function deleteGame(id: string): Promise<void> {
+  // Read before the delete: the match links go with the game.
+  const matchIds = await competitionMatchIdsForGame(id);
   await db.delete(game).where(eq(game.id, id));
+  await syncBracketsForMatches(matchIds);
 }
 
 export async function getGameDetail(

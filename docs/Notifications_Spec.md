@@ -89,6 +89,22 @@ Title `{Event}: auto-assigned`; body `{Round} · Match {n} · Game {n}`, then
 at send time (`getAutoAssignReview`), so nothing is sent if the game was already unassigned or
 everyone rostered.
 
+### `bracket_matchup`: a bracket match's teams are known
+
+**Audience:** the `match_game` audience: every subscription following the competition. No
+separate preference.
+
+**Fires when:** `syncBracket` fills in the second team of a match in a **published** bracket of an
+**active** competition, so a result moving a team on, or a tiebreak match being added. A
+bracket's first-round matches are filled before it is published, so they send nothing.
+
+Title `{Event}: {Bracket}`; body `{Position label}: Ice v Fire, 3:40 pm`, with `tiebreak` after the
+label for a tiebreak match and no time when game 1 is unscheduled; opens the standings Finals tab.
+The text is read at send time (`getBracketMatchupInput`). Nothing is sent if the match has lost a
+team since, or the bracket was unpublished. The time is formatted by the database (`to_char`),
+because it is center-local wall clock. Each pairing in a match alerts once, so a result undone and
+redone does not alert again.
+
 ---
 
 ## Architecture
@@ -130,7 +146,7 @@ All timestamps here are written and compared using the database clock (`now()`),
 | Column            | Type          | Notes                                                                                                                |
 | ----------------- | ------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `subscription_id` | uuid FK       | `on delete cascade`                                                                                                  |
-| `kind`            | enum          | `unassigned_game`, `match_game`, and `test` and `auto_assign_review` for the outbox only                             |
+| `kind`            | enum          | `unassigned_game`, `match_game`, and `test`, `auto_assign_review` and `bracket_matchup` for the outbox only          |
 | `competition_id`  | uuid FK, null | Required for `match_game`. Null for `unassigned_game`, whose scope comes from the user's roles. `on delete cascade`. |
 
 Unique on all three columns, using `NULLS NOT DISTINCT`.
@@ -159,6 +175,7 @@ Dedupe keys:
 | Laserball match | `match_game:{competitionMatchId}:{lbMatchId}` |
 | Unassigned game | `unassigned_game:{gameId}`                    |
 | Auto-assigned   | `auto_assign_review:{gameId}`                 |
+| Bracket matchup | `bracket_matchup:{matchId}:{teamId}:{teamId}` |
 
 ### Enqueue points
 
@@ -208,9 +225,8 @@ For each due row (`sent_at is null and send_after <= now()`):
 | `401`, `403` | Log an error: the VAPID configuration is wrong. Keep the subscription. |
 | `413`        | Log an error: the payload is too large. Keep the subscription.         |
 
-Push options: `TTL` of 1 hour for `match_game` and 6 hours for `unassigned_game` and
-`auto_assign_review`, with `urgency`
-set to `high`.
+Push options: `TTL` of 1 hour for `match_game` and `bracket_matchup` and 6 hours for
+`unassigned_game` and `auto_assign_review`, with `urgency` set to `high`.
 
 The same loop deletes outbox rows older than 30 days.
 
@@ -221,7 +237,8 @@ The push payload is JSON: `{ title, body, url, tag }`, under 3 KB.
 `tag` is `unassigned:{competitionId}`, so a newer alert replaces the older one on the device. For
 `match_game` it is `match:{matchId}:{gameId}`, or `match:{matchId}:{lbMatchId}` for Laserball, and
 for `auto_assign_review` it is `auto-assign:{gameId}`. That
-is one tag per game because a replacement can arrive silently, and each game should alert.
+is one tag per game because a replacement can arrive silently, and each game should alert. A
+`bracket_matchup` tag is `bracket:{matchId}`, so a corrected pairing replaces the old one.
 
 ---
 

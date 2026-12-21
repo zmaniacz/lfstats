@@ -491,6 +491,20 @@
       "when": 1797834182254,
       "tag": "0069_api_key_center",
       "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1797883384852,
+      "tag": "0070_native_brackets",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1797886437632,
+      "tag": "0071_bracket_matchup_notification",
+      "breakpoints": true
     }
   ]
 }
