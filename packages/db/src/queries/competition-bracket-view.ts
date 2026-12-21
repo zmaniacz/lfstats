@@ -15,6 +15,7 @@ import {
 import { loadBracket, type LoadedBracket } from "./competition-bracket";
 import { getCompetitionMatchResults } from "./competition-tournament";
 import { getLbCompetitionMatchResults } from "./competition-laserball";
+import { getTeamLogoUrl } from "../lib/team-logos";
 
 /**
  * Brackets shaped for drawing: every position with its label, its two sides (team, seed and
@@ -316,4 +317,103 @@ export async function previewBracketView(input: {
       matchNumbers: new Map(),
     },
   );
+}
+
+// ---------------------------------------------------------------------------
+// Public API shape (GET /api/competitions/[slug]/brackets, docs/API.md)
+// ---------------------------------------------------------------------------
+
+export type ApiBracketSide =
+  | { kind: "team"; team: string; seed: number | null; score: number | null }
+  | { kind: "bye" }
+  | { kind: "pending"; description: string };
+
+export interface ApiBracket {
+  name: string;
+  gameType: "sm5" | "lb";
+  /** Team slug. */
+  champion: string | null;
+  placements: { team: string; placement: number }[];
+  teams: Record<string, { name: string; shortName: string | null; logoUrl: string | null }>;
+  positions: {
+    code: string;
+    section: BracketSection;
+    column: number;
+    row: number;
+    label: string;
+    status: PositionStatus;
+    side1: ApiBracketSide;
+    side2: ApiBracketSide;
+    winner: string | null;
+    drawn: boolean;
+    matchNumber: number | null;
+    scheduledAt: Date | null;
+    legs: {
+      leg: number;
+      matchNumber: number;
+      side1Score: number | null;
+      side2Score: number | null;
+      gamesPlayed: number;
+    }[];
+    decidedByAdmin: boolean;
+    decidedReason: string | null;
+    feeds: { slot: 1 | 2; from: string; kind: "winner" | "loser" }[];
+  }[];
+}
+
+/**
+ * A competition's published brackets for the public API: teams by slug and positions by code,
+ * so no internal ids leak out.
+ */
+export async function getCompetitionBracketsApi(competitionId: string): Promise<ApiBracket[]> {
+  const views = await getCompetitionBracketViews(competitionId);
+  return views.map((v) => {
+    const slugOf = (id: string | null) => (id ? (v.teams[id]?.slug ?? null) : null);
+    const codeOf = new Map(v.positions.map((p) => [p.id, p.code]));
+    const side = (s: BracketViewSide): ApiBracketSide =>
+      s.kind === "team"
+        ? { kind: "team", team: slugOf(s.teamId) ?? "", seed: s.seed, score: s.score }
+        : s;
+    return {
+      name: v.name,
+      gameType: v.gameType,
+      champion: slugOf(v.championTeamId),
+      placements: v.placements.map((p) => ({
+        team: slugOf(p.teamId) ?? "",
+        placement: p.placement,
+      })),
+      teams: Object.fromEntries(
+        Object.values(v.teams).map((t) => [
+          t.slug,
+          {
+            name: t.name,
+            shortName: t.shortName,
+            logoUrl: t.hasLogo ? getTeamLogoUrl(t.id, t.logoVersion) : null,
+          },
+        ]),
+      ),
+      positions: v.positions.map((p) => ({
+        code: p.code,
+        section: p.section,
+        column: p.column,
+        row: p.row,
+        label: p.label,
+        status: p.status,
+        side1: side(p.side1),
+        side2: side(p.side2),
+        winner: slugOf(p.winnerTeamId),
+        drawn: p.drawn,
+        matchNumber: p.matchNumber,
+        scheduledAt: p.scheduledAt,
+        legs: p.legs.map(({ matchId: _matchId, ...leg }) => leg),
+        decidedByAdmin: p.decidedByAdmin,
+        decidedReason: p.decidedReason,
+        feeds: p.feeds.map((f) => ({
+          slot: f.slot,
+          from: codeOf.get(f.positionId) ?? "",
+          kind: f.kind,
+        })),
+      })),
+    };
+  });
 }

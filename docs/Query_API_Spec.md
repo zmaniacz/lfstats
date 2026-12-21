@@ -1137,6 +1137,18 @@ Query parameters: `include_schedule` and `include_rosters`, as `true`/`false`, b
     "description": null,
     "bracket_url": "https://challonge.com/…", // null when there is none
     "standings_of": "teams", // "teams" | "players" | null
+    "brackets": [
+      // only when the competition has a published bracket
+      {
+        "name": "Championship",
+        "status": "complete", // not_started | in_progress | complete
+        "champion": { "team_slug": "syra", "team_name": "Hidden Valley Sanch" },
+        "placements": [{ "placement": 1, "team_slug": "syra", "team_name": "Hidden Valley Sanch" }],
+        "matches_played": 18,
+        "matches_left": 0,
+        "web_url": "https://lfstats.com/standings?competition=internationals_2026&tab=finals",
+      },
+    ],
     "standings": [
       {
         "rank": 1,
@@ -1204,8 +1216,12 @@ Query parameters: `include_schedule` and `include_rosters`, as `true`/`false`, b
   `"players"` for `solo`. `null` for a `none`-format competition, which is scored elsewhere:
   `standings` is empty and a warning says so.
 - **Standings leave out finals rounds**, as on the site, so the top row is the best pool-play
-  record, not necessarily the winner. Every team response carries a warning saying so. To answer
-  "who won", pass `include_schedule` and read the finals games.
+  record, not necessarily the winner. Every team response carries a warning saying so. When the
+  competition has a published native bracket, **`brackets`** answers "who won" and "where did they
+  finish" directly from each bracket's `champion` and `placements` (from
+  `getCompetitionBracketViews`; `placements` fill in as teams are knocked out, and a play-in has
+  none), and the warning points there. Otherwise pass `include_schedule` and read the finals
+  games.
 - **`schedule`** lists every scheduled or played game (SM5) or half (Laserball), finals included,
   in scheduled order with unscheduled entries last. An entry not yet played has a
   `scheduled_start_time` and null `actual_start_time`, `game_slug`, `web_url` and scores.
@@ -1498,8 +1514,8 @@ The text is `MCP_INSTRUCTIONS` in `tools.ts`. In summary:
 - Pass player callsigns straight to the tools.
 - Resolve centers and competitions to slugs first; with no name to resolve, call
   `lfstats_list`.
-- For who won, use `lfstats_competition`, and for a competition with finals read the finals
-  games in its schedule rather than the top of the standings.
+- For who won, use `lfstats_competition`: its `brackets` champion and placements when present,
+  otherwise the finals games in its schedule rather than the top of the standings.
 - "Best player" with no metric named is `lfstats_rankings`; "best at X" is
   `lfstats_leaderboard`.
 - On `ambiguous` or `ambiguous_player`, ask the user, never pick.

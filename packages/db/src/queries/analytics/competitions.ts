@@ -15,6 +15,7 @@ import {
 import { LIST_LIMITS, type CompetitionRequest, type ListRequest } from "../../schemas/query-api";
 import { getLbCompetitionSchedule, getLbCompetitionStandingsData } from "../competition-laserball";
 import { getSoloCompetitionStandingsData } from "../competition-solo";
+import { getCompetitionBracketViews } from "../competition-bracket-view";
 import {
   getCompetitionSchedule,
   getCompetitionStandingsData,
@@ -60,6 +61,32 @@ function scheduleTeam(t: CompetitionScheduleTeam) {
 
 const STANDINGS_NOTE =
   "Standings leave out finals rounds. To say who won a competition that has finals, read the finals games in the schedule (include_schedule).";
+const BRACKET_NOTE =
+  "Standings leave out finals rounds. This competition's finals are a bracket: brackets gives each bracket's champion and final placements, which say who won and where teams finished.";
+
+/** Published brackets: champion and placements, for "who won" and "where did they finish". */
+async function competitionBrackets(competitionId: string, competitionSlug: string) {
+  const views = await getCompetitionBracketViews(competitionId);
+  return views.map((v) => {
+    const team = (id: string) => {
+      const t = v.teams[id];
+      return { team_slug: t?.slug ?? null, team_name: t?.name ?? null };
+    };
+    const played = v.positions.filter((p) => p.status === "decided" || p.status === "walkover");
+    const open = v.positions.filter(
+      (p) => p.status !== "decided" && p.status !== "walkover" && p.status !== "not_needed",
+    );
+    return {
+      name: v.name,
+      status: v.championTeamId ? "complete" : played.length > 0 ? "in_progress" : "not_started",
+      champion: v.championTeamId ? team(v.championTeamId) : null,
+      placements: v.placements.map((p) => ({ placement: p.placement, ...team(p.teamId) })),
+      matches_played: played.length,
+      matches_left: open.length,
+      web_url: `${siteUrl()}/standings?competition=${competitionSlug}&tab=finals`,
+    };
+  });
+}
 
 export async function getCompetitionDetail(slug: string, req: CompetitionRequest) {
   const db = getAnalyticsDb();
@@ -119,13 +146,15 @@ export async function getCompetitionDetail(slug: string, req: CompetitionRequest
     standings = ((await getCompetitionStandingsData(slug)) ?? []).map(publicRow);
   }
   const teamBased = standingsOf === "teams";
+  const brackets =
+    teamBased && comp.format === "team" ? await competitionBrackets(comp.id, comp.slug) : [];
   if (teamBased) {
     standings = standings.map((row, i) => ({
       rank: i + 1,
       ...row,
       web_url: `${siteUrl()}/competitions/${comp.slug}/teams/${String(row.team_slug)}`,
     }));
-    warnings.push(STANDINGS_NOTE);
+    warnings.push(brackets.length > 0 ? BRACKET_NOTE : STANDINGS_NOTE);
   }
 
   let schedule: Record<string, unknown>[] | undefined;
@@ -170,6 +199,7 @@ export async function getCompetitionDetail(slug: string, req: CompetitionRequest
       bracket_url: comp.challongeLink,
       standings_of: standingsOf,
       standings,
+      ...(brackets.length > 0 && { brackets }),
       ...(schedule && { schedule }),
       ...(teams && { teams }),
     },

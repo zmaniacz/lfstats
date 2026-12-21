@@ -2245,6 +2245,7 @@ export const notificationKindEnum = pgEnum("notification_kind", [
   "test",
   "match_game",
   "auto_assign_review",
+  "bracket_matchup",
 ]);
 
 /** One browser on one device. The endpoint is a bearer secret: never log it. */

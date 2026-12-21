@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  bracketMatchupMessage,
   canReceiveUnassignedGames,
   isAllowedPushEndpoint,
   isValidPushKeys,
@@ -220,4 +221,28 @@ test("pushFailureAction keeps a subscription unless the service says it is gone"
   assert.equal(pushFailureAction(401), "report");
   assert.equal(pushFailureAction(403), "report");
   assert.equal(pushFailureAction(413), "report");
+});
+
+test("bracket matchup: label, teams and time; a tiebreak says so", () => {
+  const base = {
+    matchId: "m1",
+    competitionName: "Internationals 2027",
+    competitionSlug: "internationals_2027",
+    bracketName: "Championship",
+    label: "Winners Final",
+    leg: 1,
+    team1Name: "Ice",
+    team2Name: "Fire",
+    time: "3:40 pm",
+  };
+  assert.deepEqual(bracketMatchupMessage(base), {
+    title: "Internationals 2027: Championship",
+    body: "Winners Final: Ice v Fire, 3:40 pm",
+    url: "/standings?competition=internationals_2027&tab=finals",
+    tag: "bracket:m1",
+  });
+  assert.equal(
+    bracketMatchupMessage({ ...base, leg: 2, time: null }).body,
+    "Winners Final tiebreak: Ice v Fire",
+  );
 });

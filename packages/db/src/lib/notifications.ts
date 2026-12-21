@@ -212,6 +212,32 @@ export function autoAssignReviewMessage(r: AutoAssignReviewMessageInput): Notifi
   };
 }
 
+export type BracketMatchupInput = {
+  matchId: string;
+  competitionName: string;
+  competitionSlug: string;
+  bracketName: string;
+  /** The position's label: "Winners Final". */
+  label: string;
+  /** 2 and up is a tiebreak. */
+  leg: number;
+  team1Name: string;
+  team2Name: string;
+  /** Game 1's scheduled start, already formatted as center-local wall clock ("3:40 pm"). */
+  time: string | null;
+};
+
+/** "Championship: Winners Final" / "Ice v Fire, 3:40 pm". */
+export function bracketMatchupMessage(r: BracketMatchupInput): NotificationMessage {
+  const what = r.leg > 1 ? `${r.label} tiebreak` : r.label;
+  return {
+    title: `${r.competitionName}: ${r.bracketName}`,
+    body: `${what}: ${r.team1Name} v ${r.team2Name}${r.time ? `, ${r.time}` : ""}`,
+    url: `/standings?competition=${encodeURIComponent(r.competitionSlug)}&tab=finals`,
+    tag: `bracket:${r.matchId}`,
+  };
+}
+
 export const TEST_NOTIFICATION_MESSAGE: NotificationMessage = {
   title: "LFstats",
   body: "Notifications are working on this device.",

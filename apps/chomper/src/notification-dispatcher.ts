@@ -11,9 +11,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
   TEST_NOTIFICATION_MESSAGE,
   autoAssignReviewMessage,
+  bracketMatchupMessage,
   claimDueNotifications,
   deletePushSubscriptions,
   getAutoAssignReview,
+  getBracketMatchupInput,
   getCompetitionById,
   getCompetitionMatchResults,
   getCompetitionUnassignedGamesForAdmin,
@@ -165,6 +167,27 @@ async function dispatchAutoAssignReview(row: OutboxRow): Promise<void> {
       callsigns: review.unrostered.map((p) => p.callsign),
     }),
     UNASSIGNED_TTL_SECONDS,
+  );
+}
+
+/** A bracket match's teams are known: "Championship: Winners Final" / "Ice v Fire, 3:40 pm". */
+async function dispatchBracketMatchup(row: OutboxRow): Promise<void> {
+  const competition = row.competitionId ? await getCompetitionById(row.competitionId) : null;
+  if (competition?.state !== "active") {
+    await skipNotifications([row.id], "competition not active");
+    return;
+  }
+  // Read at send time: a result may have been undone, or the bracket unpublished, since.
+  const input = await getBracketMatchupInput(row.payload.matchId ?? "");
+  if (!input) {
+    await skipNotifications([row.id], "teams no longer known");
+    return;
+  }
+  await deliver(
+    [row.id],
+    await getMatchGameRecipients(competition.id),
+    bracketMatchupMessage(input),
+    MATCH_TTL_SECONDS,
   );
 }
 
@@ -340,6 +363,8 @@ async function dispatchDue(): Promise<void> {
       await dispatchMatchGame(row);
     } else if (row.kind === "auto_assign_review") {
       await dispatchAutoAssignReview(row);
+    } else if (row.kind === "bracket_matchup") {
+      await dispatchBracketMatchup(row);
     } else if (row.competitionId) {
       const ids = unassignedByCompetition.get(row.competitionId) ?? [];
       unassignedByCompetition.set(row.competitionId, [...ids, row.id]);

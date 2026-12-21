@@ -12,9 +12,11 @@
 
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db } from "../client";
 import {
   competition,
+  competitionTeam,
   competitionBracket,
   competitionBracketPosition,
   competitionBracketSeed,
@@ -22,8 +24,10 @@ import {
   competitionMatchGame,
   lbMatch,
   lbMatchGame,
+  notificationOutbox,
 } from "../schema";
 import {
+  defaultPositionLabel,
   resolveBracket,
   validateBracket,
   type BracketLegResult,
@@ -38,6 +42,7 @@ import {
   type BracketMatchRow,
   type BracketSyncConflict,
 } from "../lib/bracket-sync";
+import type { BracketMatchupInput } from "../lib/notifications";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Executor = typeof db | Tx;
@@ -596,7 +601,7 @@ const matchIsEmpty = (matchId: string) => sql`NOT EXISTS (
  * so two results landing at once can't interleave.
  */
 export async function syncBracket(bracketId: string, depth = 0): Promise<BracketSyncResult[]> {
-  const result = await db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`bracket:${bracketId}`}))`);
     const loaded = await loadBracket(bracketId, tx);
     if (!loaded) return null;
@@ -610,6 +615,8 @@ export async function syncBracket(bracketId: string, depth = 0): Promise<Bracket
     const plan = planBracketSync(loaded.positions, loaded.resolved, loaded.matches);
 
     let changed = 0;
+    // Matches that now know both teams: each may alert the competition's followers.
+    const matchups: { matchId: string; team1Id: string; team2Id: string }[] = [];
     for (const action of plan.actions) {
       switch (action.kind) {
         case "set_teams": {
@@ -619,6 +626,13 @@ export async function syncBracket(bracketId: string, depth = 0): Promise<Bracket
             .where(and(eq(competitionMatch.id, action.matchId), matchIsEmpty(action.matchId)))
             .returning({ id: competitionMatch.id });
           changed += updated.length;
+          if (updated.length > 0 && action.team1Id && action.team2Id) {
+            matchups.push({
+              matchId: action.matchId,
+              team1Id: action.team1Id,
+              team2Id: action.team2Id,
+            });
+          }
           break;
         }
         case "create_match": {
@@ -626,16 +640,26 @@ export async function syncBracket(bracketId: string, depth = 0): Promise<Bracket
             .select({ n: sql<number>`coalesce(max(${competitionMatch.matchNumber}), 0) + 1` })
             .from(competitionMatch)
             .where(eq(competitionMatch.roundId, loaded.bracket.roundId));
-          await tx.insert(competitionMatch).values({
-            competitionId: loaded.bracket.competitionId,
-            roundId: loaded.bracket.roundId,
-            matchNumber: Number(next!.n),
-            team1Id: action.team1Id,
-            team2Id: action.team2Id,
-            bracketPositionId: action.positionId,
-            bracketLeg: action.leg,
-          });
+          const [created] = await tx
+            .insert(competitionMatch)
+            .values({
+              competitionId: loaded.bracket.competitionId,
+              roundId: loaded.bracket.roundId,
+              matchNumber: Number(next!.n),
+              team1Id: action.team1Id,
+              team2Id: action.team2Id,
+              bracketPositionId: action.positionId,
+              bracketLeg: action.leg,
+            })
+            .returning({ id: competitionMatch.id });
           changed++;
+          if (action.team1Id && action.team2Id) {
+            matchups.push({
+              matchId: created!.id,
+              team1Id: action.team1Id,
+              team2Id: action.team2Id,
+            });
+          }
           break;
         }
         case "delete_match": {
@@ -654,9 +678,16 @@ export async function syncBracket(bracketId: string, depth = 0): Promise<Bracket
         }
       }
     }
-    return { bracketId, changed, conflicts: plan.conflicts } satisfies BracketSyncResult;
+    return {
+      sync: { bracketId, changed, conflicts: plan.conflicts } satisfies BracketSyncResult,
+      matchups,
+    };
   });
-  if (!result) return [];
+  if (!outcome) return [];
+  const { sync: result, matchups } = outcome;
+
+  // After the commit; the helper never throws.
+  for (const m of matchups) await enqueueBracketMatchup(m.matchId, m.team1Id, m.team2Id);
 
   // Brackets this one seeds through a play-in.
   const results = [result];
@@ -799,6 +830,118 @@ export async function getMatchBracketPosition(
     )
     .where(eq(competitionMatch.id, matchId));
   return row ?? null;
+}
+
+/**
+ * Queues the alert for a bracket match whose two teams just became known (Brackets_Spec.md,
+ * "Notifications"). Followers of the competition get it. Only a published bracket in an active
+ * competition sends one, and each pairing alerts once. Never throws: called after a sync commits.
+ */
+export async function enqueueBracketMatchup(
+  matchId: string,
+  team1Id: string,
+  team2Id: string,
+): Promise<void> {
+  try {
+    const [row] = await db
+      .select({
+        competitionId: competition.id,
+        state: competition.state,
+        published: competitionBracket.published,
+      })
+      .from(competitionMatch)
+      .innerJoin(competition, eq(competition.id, competitionMatch.competitionId))
+      .innerJoin(
+        competitionBracketPosition,
+        eq(competitionBracketPosition.id, competitionMatch.bracketPositionId),
+      )
+      .innerJoin(
+        competitionBracket,
+        eq(competitionBracket.id, competitionBracketPosition.bracketId),
+      )
+      .where(eq(competitionMatch.id, matchId));
+    if (row?.state !== "active" || !row.published) return;
+
+    const pair = [team1Id, team2Id].sort().join(":");
+    await db
+      .insert(notificationOutbox)
+      .values({
+        kind: "bracket_matchup",
+        competitionId: row.competitionId,
+        dedupeKey: `bracket_matchup:${matchId}:${pair}`,
+        payload: { matchId },
+      })
+      .onConflictDoNothing();
+  } catch (err) {
+    console.warn(`Bracket matchup notification failed for ${matchId}: ${(err as Error).message}`);
+  }
+}
+
+/**
+ * What the bracket_matchup alert says, read at send time. Null when the match no longer has
+ * both teams, or its bracket is unpublished.
+ */
+export async function getBracketMatchupInput(matchId: string): Promise<BracketMatchupInput | null> {
+  const team1 = alias(competitionTeam, "team1");
+  const team2 = alias(competitionTeam, "team2");
+  const [row] = await db
+    .select({
+      bracketId: competitionBracket.id,
+      published: competitionBracket.published,
+      bracketName: competitionBracket.name,
+      competitionName: competition.name,
+      competitionSlug: competition.slug,
+      section: competitionBracketPosition.section,
+      column: competitionBracketPosition.column,
+      label: competitionBracketPosition.label,
+      leg: competitionMatch.bracketLeg,
+      team1Name: team1.name,
+      team2Name: team2.name,
+      // Formatted by the database: the stored time is center-local wall clock.
+      time: sql<
+        string | null
+      >`lower(to_char(${competitionMatch.game1ScheduledStartTime}, 'FMHH12:MI AM'))`,
+    })
+    .from(competitionMatch)
+    .innerJoin(
+      competitionBracketPosition,
+      eq(competitionBracketPosition.id, competitionMatch.bracketPositionId),
+    )
+    .innerJoin(competitionBracket, eq(competitionBracket.id, competitionBracketPosition.bracketId))
+    .innerJoin(competition, eq(competition.id, competitionMatch.competitionId))
+    .leftJoin(team1, eq(team1.id, competitionMatch.team1Id))
+    .leftJoin(team2, eq(team2.id, competitionMatch.team2Id))
+    .where(eq(competitionMatch.id, matchId));
+  if (!row || !row.published || !row.team1Name || !row.team2Name) return null;
+
+  let label = row.label;
+  if (!label) {
+    const sections = await db
+      .select({
+        section: competitionBracketPosition.section,
+        columns: sql<number>`max(${competitionBracketPosition.column})`,
+      })
+      .from(competitionBracketPosition)
+      .where(eq(competitionBracketPosition.bracketId, row.bracketId))
+      .groupBy(competitionBracketPosition.section);
+    const columns = Number(sections.find((s) => s.section === row.section)?.columns ?? row.column);
+    label = defaultPositionLabel(
+      row,
+      columns,
+      sections.some((s) => s.section === "losers"),
+    );
+  }
+  return {
+    matchId,
+    competitionName: row.competitionName,
+    competitionSlug: row.competitionSlug,
+    bracketName: row.bracketName,
+    label,
+    leg: row.leg ?? 1,
+    team1Name: row.team1Name,
+    team2Name: row.team2Name,
+    time: row.time,
+  };
 }
 
 export type ReplacePositionsResult = { ok: true } | { ok: false; error: string };

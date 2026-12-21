@@ -2,10 +2,10 @@
 
 **Status:** Design settled 2026-12-21. Build steps 1 (schema, resolver, single and double elim
 generators), 2 (syncing results to matches), 3 (the public bracket), 4 (the admin wizard and
-editor) and 5 (Page, stepladder, play-in, custom layout editing) are on branch
-`feat/native-brackets`. Steps 4 and 5 have not yet been tried in a browser; step 5's database
-code passed integration tests on a throwaway copy of the schema. Brackets can also be created
-with a script:
+editor), 5 (Page, stepladder, play-in, custom layout editing) and 6 (API route, MCP placements,
+`bracket_matchup` notification) are on branch `feat/native-brackets`. The admin pages (steps 4
+and 5) have not yet been tried in a browser; the database code of steps 5 and 6 passed
+integration tests on a throwaway copy of the schema. Brackets can also be created with a script:
 
 ```sh
 pnpm --filter @lfstats/db create-bracket --competition <slug> --round "Finals" \
@@ -563,15 +563,17 @@ Match cards elsewhere (team page, game page labels) gain the position label:
 ### API and MCP
 
 - `GET /api/competitions/[slug]/brackets` — every published bracket with its resolved positions,
-  for the site's own use and for apps. Documented in [API.md](API.md).
-- `lfstats_competition` (MCP) adds the champion and placements. Its instructions today tell the
-  model the winner is "whoever won the finals games"; with a bracket it can answer directly.
+  teams by slug and positions by code (`getCompetitionBracketsApi`). Documented in
+  [API.md](API.md#get-apicompetitionsslugbrackets).
+- `lfstats_competition` (MCP and `GET /api/query/v1/competitions/{slug}`) returns `brackets` with
+  each published bracket's status, champion and placements, and its instructions now say to answer
+  "who won" from them when present, falling back to the finals games otherwise.
 
 ### Notifications
 
-A later addition, not part of the first build: a `bracket_matchup` kind for followers when a
-position's teams become known ("Winners Final: Ice v Fire, 3:40 pm"), sent from `syncBracket`
-through the existing outbox ([Notifications_Spec.md](Notifications_Spec.md)).
+A `bracket_matchup` kind for followers when a position's teams become known ("Winners Final: Ice
+v Fire, 3:40 pm"), queued by `syncBracket` through the existing outbox. Only a published bracket
+in an active competition sends one. See [Notifications_Spec.md](Notifications_Spec.md#bracket_matchup-a-bracket-matchs-teams-are-known).
 
 ---
 
