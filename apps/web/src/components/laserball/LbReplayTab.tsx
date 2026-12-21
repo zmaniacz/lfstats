@@ -121,8 +121,15 @@ export function LbReplayTab(props: Props) {
     ? `/api/laserball/matches/${props.matchId}/replay`
     : `/api/laserball/games/${props.gameId}/replay`;
 
-  const [data, setData] = useState<LbReplayData | LbMatchReplayData | null>(null);
-  const [loading, setLoading] = useState(true);
+  // The fetched replay, tagged with the URL it came from. Loading is derived rather than
+  // stored: while the tagged URL differs from fetchUrl (first mount, or the game/match
+  // changed), the fetch for the current URL hasn't landed yet.
+  const [result, setResult] = useState<{
+    url: string;
+    data: LbReplayData | LbMatchReplayData | null;
+  } | null>(null);
+  const loading = result?.url !== fetchUrl;
+  const data = result && result.url === fetchUrl ? result.data : null;
   const [currentTime, setCurrentTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState<Speed>(1);
@@ -131,14 +138,18 @@ export function LbReplayTab(props: Props) {
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
-    setLoading(true);
+    let cancelled = false;
     fetch(fetchUrl)
       .then((r) => r.json())
       .then((d: LbReplayData | LbMatchReplayData) => {
-        setData(d);
-        setLoading(false);
+        if (!cancelled) setResult({ url: fetchUrl, data: d });
       })
-      .catch(() => setLoading(false));
+      .catch(() => {
+        if (!cancelled) setResult({ url: fetchUrl, data: null });
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [fetchUrl]);
 
   const statesByPlayer = useMemo(() => {
