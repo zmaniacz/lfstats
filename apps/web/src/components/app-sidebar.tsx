@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/sidebar";
 import {
   CardsIcon,
+  CodeIcon,
   CrosshairIcon,
   GameControllerIcon,
   HeartIcon,
@@ -180,6 +181,16 @@ export function AppSidebar({
         <NavMain label="Browse" items={browseNavItems} />
       </SidebarContent>
       <SidebarFooter>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild>
+              <Link href="/api-docs">
+                <CodeIcon />
+                <span>API Docs</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
         <React.Suspense fallback={null}>
           <MvpModelSwitcher models={mvpModels} initialCookieVersion={mvpModelCookie} />
         </React.Suspense>

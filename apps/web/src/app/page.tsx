@@ -76,22 +76,6 @@ export default async function Home() {
       <div className="grid grid-cols-1 max-w-2xl">
         <Card>
           <CardContent>
-            <div className="mb-4">
-              <b>October 2026 Updates</b>
-              <ul className="list-disc pl-6">
-                <li>
-                  Big Laserball Update: Player aggregate stats, center stats, player detail pages,
-                  game details including momentum graphs. provide feedback or ask for new stuff on
-                  Discord
-                </li>
-                <li>Syracuse Laserball 2026 Tournament added</li>
-                <li>
-                  Legacy Site Migration: All data from the pre-TDF era (2020 and earlier) has been
-                  migrated to this site and the legacy site is officially offline. Let me know if
-                  see any weirdness or errors in the legacy data.
-                </li>
-              </ul>
-            </div>
             <p className="mb-4">
               <b>Need access to upload stats?</b> Login with a Google account and let me know on{" "}
               <a
