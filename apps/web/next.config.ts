@@ -20,7 +20,12 @@ const config = (phase: string): NextConfig => {
   }
 
   const base: NextConfig = {
+    // Stop `next dev` writing managed agent instructions into AGENTS.md / CLAUDE.md. The one
+    // useful note (read the bundled Next docs) is kept by hand in apps/web/CLAUDE.md, and the
+    // upgrade-reminder workflow isn't wanted: Next is upgraded deliberately.
+    agentRules: false,
     experimental: {
+      agentUpgrade: false,
       staleTimes: {
         dynamic: 0,
       },
