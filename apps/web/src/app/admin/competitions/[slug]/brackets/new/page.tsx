@@ -9,6 +9,7 @@ import {
   getCompetitionBySlug,
   getCompetitionTeams,
   getSeedingRounds,
+  listCompetitionBrackets,
 } from "@lfstats/db";
 import { NewBracketWizard } from "@/components/admin/brackets/NewBracketWizard";
 import { createBracketAction, previewBracketAction, suggestSeedsAction } from "../actions";
@@ -19,10 +20,11 @@ export default async function NewBracketPage({ params }: { params: Promise<{ slu
   const { slug } = await params;
   const comp = await getCompetitionBySlug(slug);
   if (!comp) notFound();
-  const [teams, bracketRounds, seedingRounds] = await Promise.all([
+  const [teams, bracketRounds, seedingRounds, brackets] = await Promise.all([
     getCompetitionTeams(comp.id),
     getBracketRounds(comp.id),
     getSeedingRounds(comp.id),
+    listCompetitionBrackets(comp.id),
   ]);
 
   return (
@@ -46,6 +48,12 @@ export default async function NewBracketPage({ params }: { params: Promise<{ slu
           teams={teams.map((t) => ({ id: t.id, name: t.name }))}
           bracketRounds={bracketRounds}
           seedingRounds={seedingRounds}
+          feedTargets={brackets.map((b) => ({
+            id: b.id,
+            name: b.name,
+            size: b.size,
+            locked: b.status !== "draft",
+          }))}
           suggestSeeds={suggestSeedsAction.bind(null, comp.id)}
           preview={previewBracketAction.bind(null, comp.id)}
           create={createBracketAction.bind(null, comp.id)}

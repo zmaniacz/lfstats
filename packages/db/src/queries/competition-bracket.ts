@@ -344,6 +344,11 @@ export interface CreateBracketInput {
   positions: BracketPosition[];
   /** Seed 1 first. Null leaves a seed to fill in later. */
   seedTeamIds: (string | null)[];
+  /**
+   * A play-in: the seeds of another bracket its winners fill, one per final position in row
+   * order. Those seeds stop being teams and become "winner of" this bracket's positions.
+   */
+  feeds?: { bracketId: string; seeds: number[] };
 }
 
 export type CreateBracketResult = { ok: true; bracketId: string } | { ok: false; error: string };
@@ -361,6 +366,11 @@ export async function createBracket(input: CreateBracketInput): Promise<CreateBr
   const seeded = input.seedTeamIds.filter((t): t is string => t !== null);
   if (new Set(seeded).size !== seeded.length) {
     return { ok: false, error: "A team is seeded twice." };
+  }
+  const outputs = input.feeds ? playInOutputs(input.positions) : [];
+  if (input.feeds) {
+    const problem = await checkFeedTarget(input.competitionId, input.feeds, outputs.length);
+    if (problem) return { ok: false, error: problem };
   }
 
   const bracketId = await db.transaction(async (tx) => {
@@ -458,11 +468,83 @@ export async function createBracket(input: CreateBracketInput): Promise<CreateBr
         bracketLeg: 1,
       });
     }
+    if (input.feeds) {
+      for (const [i, seed] of input.feeds.seeds.entries()) {
+        await tx
+          .update(competitionBracketSeed)
+          .set({
+            source: "bracket_winner",
+            teamId: null,
+            sourcePositionId: ids.get(outputs[i]!.id)!,
+            standingsRank: null,
+          })
+          .where(
+            and(
+              eq(competitionBracketSeed.bracketId, input.feeds.bracketId),
+              eq(competitionBracketSeed.seed, seed),
+            ),
+          );
+      }
+    }
     return bracket!.id;
   });
 
+  // Syncing the play-in also syncs the bracket it feeds, which takes the old teams out of the
+  // fed seeds' first matches.
   await syncBracket(bracketId);
   return { ok: true, bracketId };
+}
+
+/** A play-in's final positions (the ones nothing takes the winner of), top row first. */
+function playInOutputs(positions: BracketPosition[]): BracketPosition[] {
+  const taken = new Set(
+    positions.flatMap((p) =>
+      [p.slot1, p.slot2].flatMap((s) => (s.kind === "winner" ? [s.positionId] : [])),
+    ),
+  );
+  return positions
+    .filter((p) => !taken.has(p.id))
+    .sort((a, b) => b.column - a.column || a.row - b.row);
+}
+
+/** Why a play-in can't feed these seeds, or null if it can. */
+async function checkFeedTarget(
+  competitionId: string,
+  feeds: { bracketId: string; seeds: number[] },
+  outputCount: number,
+): Promise<string | null> {
+  const [target] = await db
+    .select({
+      competitionId: competitionBracket.competitionId,
+      size: competitionBracket.size,
+      lockedAt: competitionBracket.seedsLockedAt,
+      name: competitionBracket.name,
+    })
+    .from(competitionBracket)
+    .where(eq(competitionBracket.id, feeds.bracketId));
+  if (!target || target.competitionId !== competitionId) return "No such bracket to feed.";
+  if (target.lockedAt) return `${target.name}'s seeds are locked.`;
+  if (feeds.seeds.length !== outputCount) {
+    return `The play-in sends on ${outputCount} team${outputCount === 1 ? "" : "s"}, so pick ${outputCount} seed${outputCount === 1 ? "" : "s"} of ${target.name}.`;
+  }
+  if (new Set(feeds.seeds).size !== feeds.seeds.length) return "A seed is picked twice.";
+  if (feeds.seeds.some((n) => !Number.isInteger(n) || n < 1 || n > target.size)) {
+    return `${target.name} has seeds 1–${target.size}.`;
+  }
+  const taken = await db
+    .select({ seed: competitionBracketSeed.seed })
+    .from(competitionBracketSeed)
+    .where(
+      and(
+        eq(competitionBracketSeed.bracketId, feeds.bracketId),
+        inArray(competitionBracketSeed.seed, feeds.seeds),
+        inArray(competitionBracketSeed.source, ["bracket_winner", "bracket_loser"]),
+      ),
+    );
+  if (taken.length > 0) {
+    return `Seed ${taken.map((t) => t.seed).join(", ")} of ${target.name} already comes from a play-in.`;
+  }
+  return null;
 }
 
 /** How many matches deep each position is: 0 for one between two seeds. */
@@ -717,4 +799,138 @@ export async function getMatchBracketPosition(
     )
     .where(eq(competitionMatch.id, matchId));
   return row ?? null;
+}
+
+export type ReplacePositionsResult = { ok: true } | { ok: false; error: string };
+
+/**
+ * Custom editing (Brackets_Spec.md, "The bracket editor"): replaces the bracket's positions with
+ * `positions`. A position whose id is one of the bracket's keeps that id (so play-in seeds and
+ * matches pointing at it stay put); any other id is a new position. Allowed only while no match
+ * in the bracket has a game. Matches follow on the sync: new positions get one, removed ones lose
+ * theirs.
+ */
+export async function replaceBracketPositions(
+  bracketId: string,
+  positions: BracketPosition[],
+): Promise<ReplacePositionsResult> {
+  const loaded = await loadBracket(bracketId);
+  if (!loaded) return { ok: false, error: "No such bracket." };
+  if (loaded.legs.some((l) => l.gamesPlayed > 0)) {
+    return { ok: false, error: "A match in this bracket has games, so its layout is fixed." };
+  }
+  const errors = validateBracket(positions, loaded.bracket.size);
+  if (errors.length > 0) return { ok: false, error: errors.join("; ") };
+
+  const existing = new Set(loaded.positions.map((p) => p.id));
+  const kept = new Set(positions.filter((p) => existing.has(p.id)).map((p) => p.id));
+  const removed = [...existing].filter((id) => !kept.has(id));
+
+  if (removed.length > 0) {
+    const feeding = await db
+      .select({ seed: competitionBracketSeed.seed, name: competitionBracket.name })
+      .from(competitionBracketSeed)
+      .innerJoin(competitionBracket, eq(competitionBracket.id, competitionBracketSeed.bracketId))
+      .where(inArray(competitionBracketSeed.sourcePositionId, removed));
+    if (feeding.length > 0) {
+      const f = feeding[0]!;
+      return {
+        ok: false,
+        error: `A removed position fills seed ${f.seed} of ${f.name}. Change that seed first.`,
+      };
+    }
+  }
+
+  const ids = new Map(positions.map((p) => [p.id, kept.has(p.id) ? p.id : randomUUID()]));
+  const values = (p: BracketPosition) => {
+    const slot = (s: SlotSource) => ({
+      source: s.kind,
+      seed: s.kind === "seed" ? s.seed : null,
+      positionId: s.kind === "winner" || s.kind === "loser" ? ids.get(s.positionId)! : null,
+    });
+    const s1 = slot(p.slot1);
+    const s2 = slot(p.slot2);
+    return {
+      code: p.code,
+      section: p.section,
+      column: p.column,
+      row: p.row,
+      label: p.label,
+      slot1Source: s1.source,
+      slot1Seed: s1.seed,
+      slot1PositionId: s1.positionId,
+      slot2Source: s2.source,
+      slot2Seed: s2.seed,
+      slot2PositionId: s2.positionId,
+      condition: p.condition,
+      conditionPositionId: p.conditionPositionId ? ids.get(p.conditionPositionId)! : null,
+      loserPlacement: p.loserPlacement,
+      gamesPerMatch: p.gamesPerMatch,
+      decidedTeamId: p.decidedTeamId,
+      decidedReason: p.decidedTeamId ? p.decidedReason : null,
+    };
+  };
+  // Placeholder while references are rewired: no references, and a code that can't clash.
+  const blank = (id: string) => ({
+    code: `~${id}`,
+    slot1Source: "bye" as const,
+    slot1Seed: null,
+    slot1PositionId: null,
+    slot2Source: "bye" as const,
+    slot2Seed: null,
+    slot2PositionId: null,
+    condition: "always" as const,
+    conditionPositionId: null,
+  });
+
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`bracket:${bracketId}`}))`);
+    // 1. Every existing position lets go of the others.
+    for (const id of existing) {
+      await tx
+        .update(competitionBracketPosition)
+        .set(blank(id))
+        .where(eq(competitionBracketPosition.id, id));
+    }
+    // 2. Removed positions go, with their (empty) matches.
+    if (removed.length > 0) {
+      const gone = await tx
+        .delete(competitionMatch)
+        .where(inArray(competitionMatch.bracketPositionId, removed))
+        .returning({
+          roundId: competitionMatch.roundId,
+          matchNumber: competitionMatch.matchNumber,
+        });
+      for (const m of gone.sort((a, b) => b.matchNumber - a.matchNumber)) {
+        await closeMatchNumberGap(tx, m.roundId, m.matchNumber);
+      }
+      await tx
+        .delete(competitionBracketPosition)
+        .where(inArray(competitionBracketPosition.id, removed));
+    }
+    // 3. New positions arrive as placeholders, so every reference has a row to point at.
+    for (const p of positions.filter((p) => !kept.has(p.id))) {
+      const id = ids.get(p.id)!;
+      await tx.insert(competitionBracketPosition).values({
+        ...values(p),
+        ...blank(id),
+        id,
+        bracketId,
+      });
+    }
+    // 4. Then all take their real slots and codes.
+    for (const p of positions) {
+      await tx
+        .update(competitionBracketPosition)
+        .set(values(p))
+        .where(eq(competitionBracketPosition.id, ids.get(p.id)!));
+    }
+    await tx
+      .update(competitionBracket)
+      .set({ format: "custom" })
+      .where(eq(competitionBracket.id, bracketId));
+  });
+
+  await syncBracket(bracketId);
+  return { ok: true };
 }

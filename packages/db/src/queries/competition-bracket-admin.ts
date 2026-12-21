@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2015 Russell Lewis
 
-import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import { db } from "../client";
 import {
   competition,
@@ -288,22 +288,76 @@ export async function setBracketSeeds(
     return { ok: false, error: "Games have been played, so the seeds can't change." };
   }
 
+  // Seeds filled by a play-in stay as they are; only team seeds are replaced.
+  const fromPlayIn = new Set(
+    (await getBracketSeedRows(bracketId)).filter((r) => r.fromBracket).map((r) => r.seed),
+  );
+  const clash = teamIds.findIndex((t, i) => t !== null && fromPlayIn.has(i + 1));
+  if (clash !== -1) return { ok: false, error: `Seed ${clash + 1} comes from a play-in.` };
+
   await db.transaction(async (tx) => {
-    await tx.delete(competitionBracketSeed).where(eq(competitionBracketSeed.bracketId, bracketId));
     await tx
-      .insert(competitionBracketSeed)
-      .values(
-        teamIds.map((teamId, i) => ({ bracketId, seed: i + 1, source: "team" as const, teamId })),
+      .delete(competitionBracketSeed)
+      .where(
+        and(
+          eq(competitionBracketSeed.bracketId, bracketId),
+          notInArray(competitionBracketSeed.source, ["bracket_winner", "bracket_loser"]),
+        ),
       );
+    const rows = teamIds
+      .map((teamId, i) => ({ bracketId, seed: i + 1, source: "team" as const, teamId }))
+      .filter((r) => !fromPlayIn.has(r.seed));
+    if (rows.length > 0) await tx.insert(competitionBracketSeed).values(rows);
   });
   await syncBracket(bracketId);
   return { ok: true };
 }
 
+export interface BracketSeedRow {
+  seed: number;
+  /** Filled by another bracket's result (a play-in), not picked. */
+  fromBracket: boolean;
+  /** For a play-in seed: "Winner of Play-in P1-1". */
+  label: string | null;
+}
+
+/** The bracket's seeds and where each comes from, seed 1 first. */
+export async function getBracketSeedRows(bracketId: string): Promise<BracketSeedRow[]> {
+  const rows = await db
+    .select({
+      seed: competitionBracketSeed.seed,
+      source: competitionBracketSeed.source,
+      code: competitionBracketPosition.code,
+      sourceBracketName: competitionBracket.name,
+    })
+    .from(competitionBracketSeed)
+    .leftJoin(
+      competitionBracketPosition,
+      eq(competitionBracketPosition.id, competitionBracketSeed.sourcePositionId),
+    )
+    .leftJoin(competitionBracket, eq(competitionBracket.id, competitionBracketPosition.bracketId))
+    .where(eq(competitionBracketSeed.bracketId, bracketId))
+    .orderBy(asc(competitionBracketSeed.seed));
+  return rows.map((r) => {
+    const fromBracket = r.source === "bracket_winner" || r.source === "bracket_loser";
+    return {
+      seed: r.seed,
+      fromBracket,
+      label: fromBracket
+        ? `${r.source === "bracket_winner" ? "Winner" : "Loser"} of ${r.sourceBracketName} ${r.code}`
+        : null,
+    };
+  });
+}
+
 export async function lockBracketSeeds(bracketId: string): Promise<BracketAdminResult> {
   const b = await loadBracket(bracketId);
   if (!b) return { ok: false, error: "No such bracket." };
-  if (b.seedTeams.some((t) => t === null)) {
+  // A play-in seed has no team until the play-in is played, and needs none to lock.
+  const fromPlayIn = new Set(
+    (await getBracketSeedRows(bracketId)).filter((r) => r.fromBracket).map((r) => r.seed),
+  );
+  if (b.seedTeams.some((t, i) => t === null && !fromPlayIn.has(i + 1))) {
     return { ok: false, error: "Every seed needs a team before the seeds can be locked." };
   }
   await db

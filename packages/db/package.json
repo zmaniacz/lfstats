@@ -9,7 +9,8 @@
     "./lib/notifications": "./src/lib/notifications.ts",
     "./lib/team-logos": "./src/lib/team-logos.ts",
     "./analytics": "./src/analytics.ts",
-    "./lib/tdf": "./src/lib/tdf.ts"
+    "./lib/tdf": "./src/lib/tdf.ts",
+    "./lib/bracket": "./src/lib/bracket.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

@@ -176,7 +176,8 @@ export function validateBracket(positions: BracketPosition[], seedCount: number)
   if (findCycle(positions, byId)) errors.push("The bracket has a cycle");
   else {
     const finals = finalPositions(positions);
-    if (finals.length !== 1) {
+    // A play-in has one final per team it sends on.
+    if (finals.length !== 1 && !(finals.length > 1 && isPlayIn(positions))) {
       errors.push(
         finals.length === 0
           ? "The bracket has no final"
@@ -215,6 +216,11 @@ function findCycle(positions: BracketPosition[], byId: Map<string, BracketPositi
  * The positions that decide the champion: their winner goes nowhere, they are not a
  * third-place match, and no reset follows them (the reset is the final instead).
  */
+/** A bracket of play-in positions only: its winners seed another bracket. */
+export function isPlayIn(positions: BracketPosition[]): boolean {
+  return positions.length > 0 && positions.every((p) => p.section === "play_in");
+}
+
 function finalPositions(positions: BracketPosition[]): BracketPosition[] {
   const winnerConsumed = new Set<string>();
   const resetTargets = new Set<string>();
@@ -432,7 +438,9 @@ function placementsFor(
   // The champion and runner-up come from the final, or from the grand final when an unneeded
   // reset follows it.
   let championTeamId: string | null = null;
-  const [final] = finalPositions(positions);
+  // A play-in has no champion: its winners go on to another bracket.
+  const finals = isPlayIn(positions) ? [] : finalPositions(positions);
+  const final = finals.length === 1 ? finals[0] : undefined;
   if (final) {
     let decider = resolved.get(final.id)!;
     if (decider.status === "not_needed" && final.conditionPositionId) {

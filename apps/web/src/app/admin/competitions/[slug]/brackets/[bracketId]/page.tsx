@@ -7,15 +7,18 @@ import Link from "next/link";
 import {
   getCompetitionBracketViews,
   getCompetitionBySlug,
+  getBracketSeedRows,
   getCompetitionTeams,
   loadBracket,
 } from "@lfstats/db";
 import { BracketEditor } from "@/components/admin/brackets/BracketEditor";
+import { LayoutEditor } from "@/components/admin/brackets/LayoutEditor";
 import {
   addTiebreakAction,
   decidePositionAction,
   deleteBracketAction,
   lockSeedsAction,
+  replacePositionsAction,
   setPublishedAction,
   setSeedsAction,
   suggestSeedsAction,
@@ -32,10 +35,11 @@ export default async function BracketEditorPage({
   const { slug, bracketId } = await params;
   const comp = await getCompetitionBySlug(slug);
   if (!comp) notFound();
-  const [loaded, views, teams] = await Promise.all([
+  const [loaded, views, teams, seedRows] = await Promise.all([
     loadBracket(bracketId),
     getCompetitionBracketViews(comp.id, { includeUnpublished: true, bracketId }),
     getCompetitionTeams(comp.id),
+    getBracketSeedRows(bracketId),
   ]);
   const view = views[0];
   if (!loaded || !view || loaded.bracket.competitionId !== comp.id) notFound();
@@ -58,6 +62,9 @@ export default async function BracketEditorPage({
         competitionSlug={comp.slug}
         roundId={bracket.roundId}
         seeds={loaded.seedTeams}
+        fixedSeeds={Object.fromEntries(
+          seedRows.filter((r) => r.label).map((r) => [r.seed - 1, r.label!]),
+        )}
         seedsLocked={bracket.seedsLockedAt !== null}
         played={loaded.legs.some((l) => l.gamesPlayed > 0)}
         teams={teams.map((t) => ({ id: t.id, name: t.name }))}
@@ -76,6 +83,14 @@ export default async function BracketEditorPage({
           addTiebreak: addTiebreakAction.bind(null, ...ids),
           deleteBracket: deleteBracketAction.bind(null, ...ids),
         }}
+      />
+      <LayoutEditor
+        // A save, or another admin's, replaces the layout being edited.
+        key={loaded.positions.map((p) => `${p.id}:${p.code}`).join("|")}
+        positions={loaded.positions}
+        seedCount={bracket.size}
+        played={loaded.legs.some((l) => l.gamesPlayed > 0)}
+        save={replacePositionsAction.bind(null, ...ids)}
       />
     </div>
   );

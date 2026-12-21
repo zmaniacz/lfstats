@@ -11,11 +11,15 @@ import {
   decideBracketPosition,
   deleteBracket,
   doubleElimination,
+  pagePlayoff,
+  playIn,
+  stepladder,
   getCompetitionById,
   getCompetitionRounds,
   lockBracketSeeds,
   previewBracketView,
   setBracketPublished,
+  replaceBracketPositions,
   setBracketSeeds,
   singleElimination,
   suggestBracketSeeds,
@@ -48,23 +52,48 @@ async function revalidateBrackets(competitionId: string, bracketId?: string): Pr
 // New bracket wizard
 // ---------------------------------------------------------------------------
 
+export type BracketTemplateFormat =
+  "single_elim" | "double_elim" | "page" | "stepladder" | "play_in";
+
 export interface BracketTemplateInput {
-  format: "single_elim" | "double_elim";
+  format: BracketTemplateFormat;
   size: number;
   grandFinal: "reset" | "single";
   thirdPlace: boolean;
+  /** Play-in: how many winners it sends on. */
+  slotsOut: number;
 }
 
 function buildTemplate(t: BracketTemplateInput): BracketPosition[] | string {
   if (!Number.isInteger(t.size) || t.size < 2 || t.size > 64) {
     return "A bracket needs between 2 and 64 teams.";
   }
-  if (t.format === "double_elim" && t.size < 3) {
-    return "Double elimination needs at least 3 teams.";
+  switch (t.format) {
+    case "double_elim":
+      if (t.size < 3) return "Double elimination needs at least 3 teams.";
+      return doubleElimination(t.size, { grandFinal: t.grandFinal });
+    case "single_elim":
+      return singleElimination(t.size, { thirdPlace: t.thirdPlace && t.size >= 4 });
+    case "page":
+      if (t.size !== 4) return "A Page playoff is for 4 teams.";
+      return pagePlayoff();
+    case "stepladder":
+      if (t.size < 3) return "A stepladder needs at least 3 teams.";
+      return stepladder(t.size);
+    case "play_in":
+      if (![1, 2, 4, 8, 16].includes(t.slotsOut)) return "Slots out must be 1, 2, 4, 8 or 16.";
+      if (t.size < 2 * t.slotsOut) {
+        return `A play-in sending on ${t.slotsOut} needs at least ${2 * t.slotsOut} teams.`;
+      }
+      return playIn(t.size, t.slotsOut);
   }
-  return t.format === "double_elim"
-    ? doubleElimination(t.size, { grandFinal: t.grandFinal })
-    : singleElimination(t.size, { thirdPlace: t.thirdPlace && t.size >= 4 });
+}
+
+/** The stored format: a play-in is the first rounds of a single-elimination bracket. */
+function storedFormat(
+  f: BracketTemplateFormat,
+): "single_elim" | "double_elim" | "page" | "stepladder" {
+  return f === "play_in" ? "single_elim" : f;
 }
 
 export async function suggestSeedsAction(
@@ -102,6 +131,8 @@ export async function createBracketAction(
     seedingRule: "standings" | "pool_winners_first" | "manual";
     seedingRoundId: string | null;
     seedTeamIds: (string | null)[];
+    /** A play-in: the bracket and seeds its winners fill. */
+    feeds?: { bracketId: string; seeds: number[] } | null;
   },
 ): Promise<{ ok: true; bracketId: string } | { ok: false; error: string }> {
   await requireAdmin();
@@ -133,7 +164,7 @@ export async function createBracketAction(
       competitionId,
       roundId,
       name,
-      format: input.template.format,
+      format: storedFormat(input.template.format),
       grandFinal: doubleElim ? input.template.grandFinal : "none",
       thirdPlace: !doubleElim && input.template.thirdPlace,
       gamesPerMatch: input.gamesPerMatch === 1 ? 1 : 2,
@@ -141,6 +172,7 @@ export async function createBracketAction(
       seedingRoundId: input.seedingRoundId,
       positions,
       seedTeamIds: input.seedTeamIds,
+      feeds: input.template.format === "play_in" ? (input.feeds ?? undefined) : undefined,
     });
   } catch (e) {
     // The bracket name is unique per competition.
@@ -177,6 +209,16 @@ export async function setSeedsAction(
 ): Promise<BracketAdminResult> {
   await requireAdmin();
   return done(competitionId, bracketId, await setBracketSeeds(bracketId, teamIds));
+}
+
+/** Custom editing: saves the whole layout. Only while no match has a game. */
+export async function replacePositionsAction(
+  competitionId: string,
+  bracketId: string,
+  positions: BracketPosition[],
+): Promise<BracketAdminResult> {
+  await requireAdmin();
+  return done(competitionId, bracketId, await replaceBracketPositions(bracketId, positions));
 }
 
 export async function lockSeedsAction(

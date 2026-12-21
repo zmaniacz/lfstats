@@ -310,3 +310,71 @@ export function doubleElimination(
     return null;
   });
 }
+
+/**
+ * A Page playoff for 4: 1 v 2 (the winner goes to the grand final, the loser gets another
+ * chance), 3 v 4 (the loser is out), the loser of 1 v 2 against the winner of 3 v 4, then the
+ * grand final.
+ */
+export function pagePlayoff(): BracketPosition[] {
+  const drafts = [
+    draft("winners", 1, 1, { kind: "seed", seed: 1 }, { kind: "seed", seed: 2 }),
+    draft("winners", 1, 2, { kind: "seed", seed: 3 }, { kind: "seed", seed: 4 }),
+    draft("winners", 2, 1, loserOf("W1-1"), winnerOf("W1-2")),
+  ];
+  const gf = draft("grand_final", 1, 1, winnerOf("W1-1"), winnerOf("W2-1"));
+  gf.id = "GF";
+  drafts.push(gf);
+  const labels: Record<string, string> = {
+    "W1-1": "Qualifying Final",
+    "W1-2": "Elimination Final",
+    "W2-1": "Preliminary Final",
+  };
+  return finish(drafts, (d) => {
+    if (d.section === "grand_final") return 2;
+    if (d.id === "W2-1") return 3;
+    if (d.id === "W1-2") return 4;
+    return null;
+  }).map((p) => ({ ...p, label: labels[p.code] ?? null }));
+}
+
+/**
+ * A stepladder: the two lowest seeds play, and each winner meets the next seed up, until the
+ * final against seed 1. The better seed is always slot 1.
+ */
+export function stepladder(entrants: number): BracketPosition[] {
+  if (!Number.isInteger(entrants) || entrants < 3) {
+    throw new Error(`A stepladder needs at least 3 entrants, got ${entrants}`);
+  }
+  const drafts: Draft[] = [];
+  for (let col = 1; col < entrants; col++) {
+    const better: SlotSource = { kind: "seed", seed: entrants - col };
+    const other: SlotSource =
+      col === 1 ? { kind: "seed", seed: entrants } : winnerOf(`W${col - 1}-1`);
+    drafts.push(draft("winners", col, 1, better, other));
+  }
+  // The loser of step k finishes just below the seed that came in at step k + 1.
+  return finish(drafts, (d) => entrants + 1 - d.column);
+}
+
+/**
+ * A play-in: `entrants` teams play down to `slotsOut` winners, each of which becomes a seed of
+ * another bracket (a `bracket_winner` seed). Built as the first rounds of a single-elimination
+ * bracket, so the top play-in seeds are kept apart. Every entrant plays: `slotsOut` must be a
+ * power of two and at most half the entrants (a team that would get a bye belongs in the main
+ * bracket instead).
+ */
+export function playIn(entrants: number, slotsOut: number): BracketPosition[] {
+  if (!Number.isInteger(slotsOut) || slotsOut < 1 || (slotsOut & (slotsOut - 1)) !== 0) {
+    throw new Error(`A play-in's slots out must be a power of two, got ${slotsOut}`);
+  }
+  if (!Number.isInteger(entrants) || entrants < 2 * slotsOut) {
+    throw new Error(`A play-in with ${slotsOut} slots out needs at least ${2 * slotsOut} entrants`);
+  }
+  const outRounds = Math.log2(slotsOut);
+  const rounds = roundsFor(entrants);
+  const kept = winnersBracket(entrants, rounds)
+    .filter((d) => d.column <= rounds - outRounds)
+    .map((d) => ({ ...d, section: "play_in" as const }));
+  return finish(collapseByes(kept), () => null);
+}

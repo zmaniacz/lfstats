@@ -11,7 +11,14 @@ import {
   type BracketPosition,
   type ResolvedBracket,
 } from "./bracket";
-import { doubleElimination, seedOrder, singleElimination } from "./bracket-templates";
+import {
+  doubleElimination,
+  pagePlayoff,
+  playIn,
+  seedOrder,
+  singleElimination,
+  stepladder,
+} from "./bracket-templates";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -570,4 +577,88 @@ test("games played before a team is known again is a conflict", () => {
   assert.equal(final.status, "conflict");
   assert.equal(final.conflictLeg?.matchId, "W2-1-1");
   assert.equal(r.championTeamId, null);
+});
+
+// ---------------------------------------------------------------------------
+// Page playoff, stepladder, play-in
+// ---------------------------------------------------------------------------
+
+test("page playoff: the 1 v 2 loser gets a second chance", () => {
+  const positions = pagePlayoff();
+  assert.deepEqual(validateBracket(positions, 4), []);
+  assert.deepEqual(codes(positions), ["W1-1", "W1-2", "W2-1", "GF"]);
+  // B wins the qualifying final; A loses it but comes back through the preliminary final.
+  const { result } = replay(
+    positions,
+    ["A", "B", "C", "D"],
+    [
+      ["A", "B", "B"],
+      ["C", "D", "C"],
+      ["A", "C", "A"],
+      ["B", "A", "A"],
+    ],
+  );
+  assert.equal(result.championTeamId, "A");
+  assert.equal(placementOf(result, "B"), 2);
+  assert.equal(placementOf(result, "C"), 3);
+  assert.equal(placementOf(result, "D"), 4);
+  assert.equal(positions.find((p) => p.code === "W2-1")!.label, "Preliminary Final");
+});
+
+test("stepladder: each winner meets the next seed up", () => {
+  const positions = stepladder(5);
+  assert.deepEqual(validateBracket(positions, 5), []);
+  assert.equal(positions.length, 4);
+  const { result } = replay(
+    positions,
+    ["A", "B", "C", "D", "E"],
+    [
+      ["D", "E", "E"],
+      ["C", "E", "E"],
+      ["B", "E", "B"],
+      ["A", "B", "A"],
+    ],
+  );
+  assert.equal(result.championTeamId, "A");
+  assert.deepEqual(
+    ["B", "E", "C", "D"].map((t) => placementOf(result, t)),
+    [2, 3, 4, 5],
+  );
+});
+
+test("play-in: entrants play down to the slots out, with no champion", () => {
+  const two = playIn(4, 2);
+  assert.deepEqual(validateBracket(two, 4), []);
+  assert.deepEqual(codes(two), ["P1-1", "P1-2"]);
+  // Seeds 1 and 2 are kept apart: 1 v 4 and 2 v 3.
+  assert.deepEqual(
+    two.map((p) => [p.slot1, p.slot2].map((s) => (s.kind === "seed" ? s.seed : s.kind))),
+    [
+      [1, 4],
+      [2, 3],
+    ],
+  );
+  const { result } = replay(
+    two,
+    ["A", "B", "C", "D"],
+    [
+      ["A", "D", "D"],
+      ["B", "C", "B"],
+    ],
+  );
+  assert.equal(result.championTeamId, null);
+  assert.deepEqual(result.placements, []);
+  assert.equal(result.positions.get("P1-1")!.winnerTeamId, "D");
+
+  // Three teams for one slot: seed 1 waits for the winner of 2 v 3.
+  const three = playIn(3, 1);
+  assert.deepEqual(validateBracket(three, 3), []);
+  assert.equal(three.length, 2);
+  assert.throws(() => playIn(3, 2));
+  assert.throws(() => playIn(6, 3));
+});
+
+test("more than one final is still an error outside a play-in", () => {
+  const twoFinals = playIn(4, 2).map((p) => ({ ...p, section: "winners" as const }));
+  assert.ok(validateBracket(twoFinals, 4).some((e) => e.includes("more than one final")));
 });

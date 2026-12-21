@@ -23,7 +23,18 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import type { BracketTemplateInput } from "@/app/admin/competitions/[slug]/brackets/actions";
+import type {
+  BracketTemplateFormat,
+  BracketTemplateInput,
+} from "@/app/admin/competitions/[slug]/brackets/actions";
+
+const FORMAT_HELP: Record<BracketTemplateFormat, string> = {
+  double_elim: "Two losses and you're out. Byes go to the top seeds.",
+  single_elim: "One loss and you're out. Byes go to the top seeds.",
+  page: "Four teams. 1 v 2's winner goes to the grand final and its loser gets a second chance; 3 v 4's loser is out.",
+  stepladder: "The two lowest seeds play; each winner meets the next seed up, until seed 1.",
+  play_in: "A small bracket whose winners take seeds in another bracket.",
+};
 
 type Rule = "standings" | "pool_winners_first" | "manual";
 const WHOLE = "__whole";
@@ -36,7 +47,11 @@ type CreateInput = {
   seedingRule: Rule;
   seedingRoundId: string | null;
   seedTeamIds: (string | null)[];
+  feeds: { bracketId: string; seeds: number[] } | null;
 };
+
+/** An existing bracket a play-in can feed. */
+type FeedTarget = { id: string; name: string; size: number; locked: boolean };
 
 /**
  * The new-bracket wizard (Brackets_Spec.md, "New bracket wizard") on one page: round, format and
@@ -47,6 +62,7 @@ export function NewBracketWizard({
   teams,
   bracketRounds,
   seedingRounds,
+  feedTargets,
   suggestSeeds,
   preview,
   create,
@@ -55,6 +71,7 @@ export function NewBracketWizard({
   teams: { id: string; name: string }[];
   bracketRounds: { id: string; name: string }[];
   seedingRounds: { id: string; name: string; hasPools: boolean }[];
+  feedTargets: FeedTarget[];
   suggestSeeds: (rule: Rule, roundId: string | null) => Promise<SeedSuggestionResult>;
   preview: (
     name: string,
@@ -68,7 +85,20 @@ export function NewBracketWizard({
   const router = useRouter();
   const [name, setName] = useState("Championship");
   const [roundId, setRoundId] = useState(bracketRounds[0]?.id ?? "new");
-  const [format, setFormat] = useState<"double_elim" | "single_elim">("double_elim");
+  const [format, setFormat] = useState<BracketTemplateFormat>("double_elim");
+  const [slotsOut, setSlotsOut] = useState(1);
+  const openTargets = feedTargets.filter((b) => !b.locked);
+  const [feedBracketId, setFeedBracketId] = useState(openTargets[0]?.id ?? "");
+  // Which seeds of the fed bracket the play-in's winners take: by default its lowest seeds.
+  const feedTarget = openTargets.find((b) => b.id === feedBracketId) ?? null;
+  const defaultFeedSeeds = feedTarget
+    ? Array.from({ length: slotsOut }, (_, i) => feedTarget.size - slotsOut + 1 + i).filter(
+        (n) => n >= 1,
+      )
+    : [];
+  const [feedEdit, setFeedEdit] = useState<{ key: string; seeds: number[] } | null>(null);
+  const feedKey = `${feedBracketId}|${slotsOut}`;
+  const feedSeeds = feedEdit?.key === feedKey ? feedEdit.seeds : defaultFeedSeeds;
   const [size, setSize] = useState(Math.min(8, Math.max(2, teams.length)));
   const [grandFinal, setGrandFinal] = useState<"reset" | "single">("reset");
   const [thirdPlace, setThirdPlace] = useState(false);
@@ -84,8 +114,8 @@ export function NewBracketWizard({
 
   const poolRounds = seedingRounds.filter((r) => r.hasPools);
   const template = useMemo<BracketTemplateInput>(
-    () => ({ format, size, grandFinal, thirdPlace }),
-    [format, size, grandFinal, thirdPlace],
+    () => ({ format, size: format === "page" ? 4 : size, grandFinal, thirdPlace, slotsOut }),
+    [format, size, grandFinal, thirdPlace, slotsOut],
   );
 
   // Seeds follow the seeding rule: fetched again whenever it changes.
@@ -111,10 +141,10 @@ export function NewBracketWizard({
   // The seeds follow the suggestion until edited; a new suggestion or size starts again.
   const suggestedSeeds = useMemo(
     () =>
-      Array.from({ length: size }, (_, i) =>
+      Array.from({ length: template.size }, (_, i) =>
         rule === "manual" ? null : (suggested[i]?.teamId ?? null),
       ),
-    [suggested, size, rule],
+    [suggested, template.size, rule],
   );
   const [edited, setEdited] = useState<{
     from: (string | null)[];
@@ -125,7 +155,7 @@ export function NewBracketWizard({
 
   // The preview redraws shortly after anything changes.
   useEffect(() => {
-    if (seeds.length !== size) return;
+    if (seeds.length !== template.size) return;
     let live = true;
     const t = setTimeout(() => {
       preview(name, template, seeds).then((r) => {
@@ -138,7 +168,7 @@ export function NewBracketWizard({
       live = false;
       clearTimeout(t);
     };
-  }, [name, template, seeds, size, preview]);
+  }, [name, template, seeds, preview]);
 
   const sources = Object.fromEntries(suggested.map((s) => [s.teamId, s.source]));
 
@@ -154,6 +184,10 @@ export function NewBracketWizard({
         seedingRule: rule,
         seedingRoundId: rule === "manual" ? null : seedingRoundId,
         seedTeamIds: seeds,
+        feeds:
+          format === "play_in" && feedTarget
+            ? { bracketId: feedTarget.id, seeds: feedSeeds }
+            : null,
       });
       if (!r.ok) {
         setError(r.error);
@@ -213,16 +247,21 @@ export function NewBracketWizard({
               >
                 <ToggleGroupItem value="double_elim">Double elimination</ToggleGroupItem>
                 <ToggleGroupItem value="single_elim">Single elimination</ToggleGroupItem>
+                <ToggleGroupItem value="page">Page playoff</ToggleGroupItem>
+                <ToggleGroupItem value="stepladder">Stepladder</ToggleGroupItem>
+                <ToggleGroupItem value="play_in">Play-in</ToggleGroupItem>
               </ToggleGroup>
+              <FieldDescription>{FORMAT_HELP[format]}</FieldDescription>
             </Field>
             <Field>
               <FieldLabel htmlFor="bracket-size">Teams</FieldLabel>
               <Input
                 id="bracket-size"
                 type="number"
-                min={format === "double_elim" ? 3 : 2}
+                min={format === "double_elim" || format === "stepladder" ? 3 : 2}
                 max={Math.min(64, teams.length)}
-                value={size}
+                value={template.size}
+                disabled={format === "page"}
                 onChange={(e) => {
                   const n = Math.floor(Number(e.target.value));
                   if (Number.isFinite(n)) setSize(Math.max(2, Math.min(64, teams.length, n)));
@@ -230,7 +269,83 @@ export function NewBracketWizard({
                 className="w-24"
               />
             </Field>
-            {format === "double_elim" ? (
+            {format === "play_in" && (
+              <>
+                <Field>
+                  <FieldLabel>Teams sent on</FieldLabel>
+                  <ToggleGroup
+                    type="single"
+                    variant="outline"
+                    value={String(slotsOut)}
+                    onValueChange={(v) => v && setSlotsOut(Number(v))}
+                  >
+                    {[1, 2, 4, 8].map((n) => (
+                      <ToggleGroupItem key={n} value={String(n)} disabled={2 * n > template.size}>
+                        {n}
+                      </ToggleGroupItem>
+                    ))}
+                  </ToggleGroup>
+                </Field>
+                {openTargets.length === 0 ? (
+                  <FieldDescription>
+                    Create the bracket it feeds first. A play-in takes over some of that
+                    bracket&apos;s seeds, so its seeds must not be locked.
+                  </FieldDescription>
+                ) : (
+                  <Field>
+                    <FieldLabel>Winners become</FieldLabel>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {feedSeeds.map((seed, i) => (
+                        <Select
+                          key={i}
+                          value={String(seed)}
+                          onValueChange={(v) => {
+                            const next = [...feedSeeds];
+                            next[i] = Number(v);
+                            setFeedEdit({ key: feedKey, seeds: next });
+                          }}
+                        >
+                          <SelectTrigger className="w-28" aria-label={`Winner ${i + 1} seed`}>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectGroup>
+                              {Array.from({ length: feedTarget?.size ?? 0 }, (_, n) => (
+                                <SelectItem key={n + 1} value={String(n + 1)}>
+                                  Seed {n + 1}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                      ))}
+                      <span className="text-sm text-muted-foreground">of</span>
+                      <Select value={feedBracketId} onValueChange={setFeedBracketId}>
+                        <SelectTrigger className="w-48">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            {openTargets.map((b) => (
+                              <SelectItem key={b.id} value={b.id}>
+                                {b.name}
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <FieldDescription>
+                      In row order: the top match&apos;s winner takes the first seed. Whoever holds
+                      those seeds now is replaced.
+                    </FieldDescription>
+                  </Field>
+                )}
+              </>
+            )}
+            {format === "page" ||
+            format === "stepladder" ||
+            format === "play_in" ? null : format === "double_elim" ? (
               <Field>
                 <FieldLabel>Grand final</FieldLabel>
                 <ToggleGroup
@@ -356,7 +471,14 @@ export function NewBracketWizard({
         </Alert>
       )}
       <div>
-        <Button onClick={handleCreate} disabled={creating || seeds.length !== size}>
+        <Button
+          onClick={handleCreate}
+          disabled={
+            creating ||
+            seeds.length !== template.size ||
+            (format === "play_in" && feedTarget === null)
+          }
+        >
           {creating ? "Creating…" : "Create bracket"}
         </Button>
         <p className="mt-2 text-sm text-muted-foreground">

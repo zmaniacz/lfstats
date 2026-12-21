@@ -63,6 +63,7 @@ export function BracketEditor({
   competitionSlug,
   roundId,
   seeds: savedSeeds,
+  fixedSeeds,
   seedsLocked,
   played,
   teams,
@@ -72,6 +73,8 @@ export function BracketEditor({
   competitionSlug: string;
   roundId: string;
   seeds: (string | null)[];
+  /** Seeds (by index) filled by a play-in: their label. */
+  fixedSeeds: Record<number, string>;
   seedsLocked: boolean;
   played: boolean;
   teams: { id: string; name: string }[];
@@ -199,6 +202,7 @@ export function BracketEditor({
         // A save, or another admin's, replaces the list being edited.
         key={savedSeeds.join("|")}
         savedSeeds={savedSeeds}
+        fixed={fixedSeeds}
         teams={teams}
         locked={seedsLocked}
         played={played}
@@ -252,6 +256,7 @@ export function BracketEditor({
 
 function SeedsCard({
   savedSeeds,
+  fixed,
   teams,
   locked,
   played,
@@ -260,6 +265,7 @@ function SeedsCard({
   actions,
 }: {
   savedSeeds: (string | null)[];
+  fixed: Record<number, string>;
   teams: { id: string; name: string }[];
   locked: boolean;
   played: boolean;
@@ -307,6 +313,7 @@ function SeedsCard({
           seeds={seeds}
           sources={sources}
           teams={teams}
+          fixed={fixed}
           onChange={setSeeds}
           disabled={locked || pending}
         />
@@ -316,7 +323,10 @@ function SeedsCard({
               <Button
                 size="sm"
                 disabled={!dirty || pending}
-                onClick={() => run(() => actions.setSeeds(seeds))}
+                // Play-in seeds aren't picked, so they go back as empty.
+                onClick={() =>
+                  run(() => actions.setSeeds(seeds.map((s, i) => (fixed[i] ? null : s))))
+                }
               >
                 Save seeds
               </Button>
@@ -327,7 +337,9 @@ function SeedsCard({
                 onClick={async () => {
                   const r = await actions.suggestSeeds();
                   if (!r.ok) return;
-                  setSeeds(savedSeeds.map((_, i) => r.seeds[i]?.teamId ?? null));
+                  // Teams fill the picked seeds in order; play-in seeds keep their place.
+                  const queue = r.seeds.map((s) => s.teamId);
+                  setSeeds(savedSeeds.map((s, i) => (fixed[i] ? s : (queue.shift() ?? null))));
                   setSources(Object.fromEntries(r.seeds.map((s) => [s.teamId, s.source])));
                   setWarnings(r.warnings);
                 }}

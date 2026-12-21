@@ -1,9 +1,11 @@
 # Brackets Spec
 
 **Status:** Design settled 2026-12-21. Build steps 1 (schema, resolver, single and double elim
-generators), 2 (syncing results to matches), 3 (the public bracket) and 4 (the admin wizard and
-editor, not yet tried in a browser) are on branch `feat/native-brackets`. Brackets can also be
-created with a script:
+generators), 2 (syncing results to matches), 3 (the public bracket), 4 (the admin wizard and
+editor) and 5 (Page, stepladder, play-in, custom layout editing) are on branch
+`feat/native-brackets`. Steps 4 and 5 have not yet been tried in a browser; step 5's database
+code passed integration tests on a throwaway copy of the schema. Brackets can also be created
+with a script:
 
 ```sh
 pnpm --filter @lfstats/db create-bracket --competition <slug> --round "Finals" \
@@ -481,6 +483,32 @@ The editor draws the same bracket component as the public page, with admin contr
 Not built yet from this section: drag to reorder seeds (up/down buttons instead), the position
 popover (a table instead), per-pool crossover and play-in seeding, regenerate, "replace teams"
 on a conflict, and the schedule table (times are edited on each match page, as before).
+
+### What step 5 built
+
+- **Templates** (`bracket-templates.ts`, tested): `pagePlayoff()` labels its matches Qualifying,
+  Elimination and Preliminary Final; `stepladder(n)` places each step's loser just below the
+  seed that entered next; `playIn(entrants, slotsOut)` keeps the first rounds of a single-elim
+  bracket in the `play_in` section. `slotsOut` is a power of two at most half the entrants.
+  Every entrant plays, since a team due a bye belongs in the main bracket.
+- **A play-in has one final per team it sends on.** `validateBracket()` allows that only when
+  every position is `play_in`, and the resolver gives a play-in no champion or placements.
+  A play-in is stored with format `single_elim`.
+- **Feeding a bracket.** The wizard's Play-in format picks an unlocked bracket and the seeds its
+  winners take: by default its lowest seeds, top match's winner first. `createBracket()` with
+  `feeds` turns those seeds into `bracket_winner` seeds and syncs. The fed bracket's old teams
+  leave those seeds' first matches. Its editor shows them as "Winner of Play-in P1-1". Saving
+  or refreshing seeds leaves them in place, and locking doesn't wait for them.
+- **Custom editing.** The editor's Layout card is a table of every position: code, section,
+  column, row, label, each slot's source, reset condition, loser placement and games per match.
+  It is checked with `validateBracket()` as you type (`@lfstats/db/lib/bracket` is pure, so the
+  client imports it). `replaceBracketPositions()` saves it in one go, only while no match has a
+  game. It keeps the ids of surviving positions, so matches and play-in seeds pointing at them
+  stay. It refuses to remove a position that fills another bracket's seed. The sync then creates
+  and deletes matches as needed. Saving sets the bracket's format to `custom`. New matches are
+  numbered at the end of the round.
+- There is no separate Custom template in the wizard: start from the nearest template and edit
+  the layout. Regenerate is still not built.
 
 ### Scheduling
 
