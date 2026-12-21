@@ -79,6 +79,10 @@ const config = (phase: string): NextConfig => {
       ...base,
       output: "standalone",
       outputFileTracingRoot: monorepoRoot,
+      // The /api-docs page renders docs/API.md from disk at request time.
+      outputFileTracingIncludes: {
+        "/api-docs": ["../../docs/API.md"],
+      },
       turbopack: {
         root: monorepoRoot,
       },
