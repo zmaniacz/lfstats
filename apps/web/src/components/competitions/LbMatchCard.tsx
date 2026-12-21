@@ -56,7 +56,7 @@ export function LbMatchCard({
     : played.map((h) => `${halfShortLabel(h.half)}: ${formatDateTime(h.startTime)}`).join(" · ");
 
   return (
-    <Card>
+    <Card id={`match-${match.matchId}`} className="scroll-mt-20">
       <CardHeader className="pb-2">
         <div className="flex items-center justify-between gap-2">
           <span className="text-sm font-medium text-muted-foreground">

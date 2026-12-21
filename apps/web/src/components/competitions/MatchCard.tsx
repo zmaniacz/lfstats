@@ -86,7 +86,7 @@ export function MatchCard({
   }
 
   return (
-    <Card>
+    <Card id={`match-${match.matchId}`} className="scroll-mt-20">
       <CardHeader className="pb-2">
         <div className="flex items-center justify-between">
           <span className="text-sm font-medium text-muted-foreground">

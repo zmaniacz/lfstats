@@ -644,7 +644,8 @@ export const competitionBracketPosition = pgTable(
       name: "cbp_decided_team_id_fk",
       columns: [t.decidedTeamId],
       foreignColumns: [competitionTeam.id],
-    }),
+      // Deleting the team undoes the decision; the reason is left behind, unread.
+    }).onDelete("set null"),
     // Self-references. Default NO ACTION: a position another one feeds from can't be deleted
     // on its own, while deleting the whole bracket (one cascading statement) still works.
     foreignKey({
@@ -683,7 +684,7 @@ export const competitionBracketPosition = pgTable(
     ),
     check(
       "cbp_decided_reason_check",
-      sql`(${t.decidedTeamId} is null) = (${t.decidedReason} is null)`,
+      sql`${t.decidedTeamId} is null or ${t.decidedReason} is not null`,
     ),
     check(
       "cbp_games_per_match_check",
@@ -703,7 +704,8 @@ export const competitionBracketSeed = pgTable(
     source: competitionBracketSeedSourceEnum("source").notNull(),
     // The seeded team. Null for a bracket_winner/bracket_loser seed (resolved from the other
     // bracket) and for a seed not filled in yet.
-    teamId: uuid("team_id").references(() => competitionTeam.id),
+    // Deleting the team empties the seed, to be filled again.
+    teamId: uuid("team_id").references(() => competitionTeam.id, { onDelete: "set null" }),
     // `standings`: which standings (round null = whole competition), which pool, which rank.
     standingsRoundId: uuid("standings_round_id"),
     standingsPoolId: uuid("standings_pool_id"),

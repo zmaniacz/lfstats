@@ -56,7 +56,7 @@ CREATE TABLE "competition_bracket_position" (
 	CONSTRAINT "cbp_condition_check" CHECK (("competition_bracket_position"."condition" = 'reset') = ("competition_bracket_position"."condition_position_id" is not null)),
 	CONSTRAINT "cbp_not_self_check" CHECK ("competition_bracket_position"."slot1_position_id" <> "competition_bracket_position"."id" and "competition_bracket_position"."slot2_position_id" <> "competition_bracket_position"."id"
         and "competition_bracket_position"."condition_position_id" <> "competition_bracket_position"."id"),
-	CONSTRAINT "cbp_decided_reason_check" CHECK (("competition_bracket_position"."decided_team_id" is null) = ("competition_bracket_position"."decided_reason" is null)),
+	CONSTRAINT "cbp_decided_reason_check" CHECK ("competition_bracket_position"."decided_team_id" is null or "competition_bracket_position"."decided_reason" is not null),
 	CONSTRAINT "cbp_games_per_match_check" CHECK ("competition_bracket_position"."games_per_match" is null or "competition_bracket_position"."games_per_match" in (1, 2))
 );
 --> statement-breakpoint
@@ -83,12 +83,12 @@ ALTER TABLE "competition_bracket" ADD CONSTRAINT "competition_bracket_competitio
 ALTER TABLE "competition_bracket" ADD CONSTRAINT "competition_bracket_round_id_competition_round_id_fk" FOREIGN KEY ("round_id") REFERENCES "public"."competition_round"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "competition_bracket" ADD CONSTRAINT "competition_bracket_seeding_round_id_competition_round_id_fk" FOREIGN KEY ("seeding_round_id") REFERENCES "public"."competition_round"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "competition_bracket_position" ADD CONSTRAINT "cbp_bracket_id_fk" FOREIGN KEY ("bracket_id") REFERENCES "public"."competition_bracket"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "competition_bracket_position" ADD CONSTRAINT "cbp_decided_team_id_fk" FOREIGN KEY ("decided_team_id") REFERENCES "public"."competition_team"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "competition_bracket_position" ADD CONSTRAINT "cbp_decided_team_id_fk" FOREIGN KEY ("decided_team_id") REFERENCES "public"."competition_team"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "competition_bracket_position" ADD CONSTRAINT "cbp_slot1_position_id_fk" FOREIGN KEY ("slot1_position_id") REFERENCES "public"."competition_bracket_position"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "competition_bracket_position" ADD CONSTRAINT "cbp_slot2_position_id_fk" FOREIGN KEY ("slot2_position_id") REFERENCES "public"."competition_bracket_position"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "competition_bracket_position" ADD CONSTRAINT "cbp_condition_position_id_fk" FOREIGN KEY ("condition_position_id") REFERENCES "public"."competition_bracket_position"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "competition_bracket_seed" ADD CONSTRAINT "competition_bracket_seed_bracket_id_competition_bracket_id_fk" FOREIGN KEY ("bracket_id") REFERENCES "public"."competition_bracket"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "competition_bracket_seed" ADD CONSTRAINT "competition_bracket_seed_team_id_competition_team_id_fk" FOREIGN KEY ("team_id") REFERENCES "public"."competition_team"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "competition_bracket_seed" ADD CONSTRAINT "competition_bracket_seed_team_id_competition_team_id_fk" FOREIGN KEY ("team_id") REFERENCES "public"."competition_team"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "competition_bracket_seed" ADD CONSTRAINT "cbs_standings_round_id_fk" FOREIGN KEY ("standings_round_id") REFERENCES "public"."competition_round"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "competition_bracket_seed" ADD CONSTRAINT "cbs_standings_pool_id_fk" FOREIGN KEY ("standings_pool_id") REFERENCES "public"."competition_pool"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "competition_bracket_seed" ADD CONSTRAINT "cbs_source_position_id_fk" FOREIGN KEY ("source_position_id") REFERENCES "public"."competition_bracket_position"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint

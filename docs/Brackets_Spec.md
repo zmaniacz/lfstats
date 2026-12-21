@@ -1,8 +1,14 @@
 # Brackets Spec
 
 **Status:** Design settled 2026-12-21. Build steps 1 (schema, resolver, single and double elim
-generators) and 2 (syncing results to matches) are on branch `feat/native-brackets`. No bracket
-can be created from the app yet.
+generators), 2 (syncing results to matches) and 3 (the public bracket) are on branch
+`feat/native-brackets`. Brackets are created with a script until the admin wizard exists:
+
+```sh
+pnpm --filter @lfstats/db create-bracket --competition <slug> --round "Finals" \
+  --format double_elim --teams <slug>,<slug>,... [--grand-final reset|single] [--third-place] \
+  [--name Championship] [--games-per-match 2] [--publish] [--dry-run]
+```
 
 Finals brackets are built and run on LFstats instead of embedded from Challonge. An admin picks a
 format, seeds it from the standings, and the site creates the finals matches. As games are
@@ -182,17 +188,17 @@ Three new tables and two columns on `competition_match`. All cascade from the co
 
 ### `competition_bracket_seed`
 
-| Column               | Type                                   | Notes                                                                                                    |
-| -------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `id`                 | uuid PK                                |                                                                                                          |
-| `bracket_id`         | uuid FK → competition_bracket          | cascade delete                                                                                           |
-| `seed`               | integer                                | 1-based                                                                                                  |
-| `source`             | enum                                   | `team` \| `standings` \| `bracket_winner` \| `bracket_loser`                                             |
-| `team_id`            | uuid FK → competition_team             | nullable. The seeded team. Written by "seed from standings" or by hand                                   |
-| `standings_round_id` | uuid FK → competition_round            | nullable. `standings`: which standings (null = whole competition)                                        |
-| `standings_pool_id`  | uuid FK → competition_pool             | nullable. `standings`: a pool's standings, for crossover seeding (A1, B2)                                |
-| `standings_rank`     | integer                                | nullable. `standings`: the rank taken, within the pool when `standings_pool_id` is set (1 = pool winner) |
-| `source_position_id` | uuid FK → competition_bracket_position | nullable. `bracket_winner`/`bracket_loser`: a position in **another** bracket (a play-in)                |
+| Column               | Type                                   | Notes                                                                                                      |
+| -------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `id`                 | uuid PK                                |                                                                                                            |
+| `bracket_id`         | uuid FK → competition_bracket          | cascade delete                                                                                             |
+| `seed`               | integer                                | 1-based                                                                                                    |
+| `source`             | enum                                   | `team` \| `standings` \| `bracket_winner` \| `bracket_loser`                                               |
+| `team_id`            | uuid FK → competition_team             | nullable. The seeded team. Written by "seed from standings" or by hand. Deleting the team empties the seed |
+| `standings_round_id` | uuid FK → competition_round            | nullable. `standings`: which standings (null = whole competition)                                          |
+| `standings_pool_id`  | uuid FK → competition_pool             | nullable. `standings`: a pool's standings, for crossover seeding (A1, B2)                                  |
+| `standings_rank`     | integer                                | nullable. `standings`: the rank taken, within the pool when `standings_pool_id` is set (1 = pool winner)   |
+| `source_position_id` | uuid FK → competition_bracket_position | nullable. `bracket_winner`/`bracket_loser`: a position in **another** bracket (a play-in)                  |
 
 **Unique:** `(bracket_id, seed)`, and `(bracket_id, team_id)` where `team_id` is not null.
 
@@ -218,12 +224,13 @@ team. A `bracket_winner` seed leaves `team_id` null; the resolver fills it from 
 | `condition_position_id` | uuid FK → self                | nullable. `reset`: the grand final this one follows                                                                                                                      |
 | `loser_placement`       | integer                       | nullable. Final placement of this position's loser (3 for the losers final). Ties share a value: both semi-final losers get 3 in single elim without a third-place match |
 | `games_per_match`       | integer                       | nullable. Overrides the bracket's                                                                                                                                        |
-| `decided_team_id`       | uuid FK → competition_team    | nullable. An admin's decision on who advances, over the match result                                                                                                     |
+| `decided_team_id`       | uuid FK → competition_team    | nullable. An admin's decision on who advances, over the match result. Deleting the team clears it                                                                        |
 | `decided_reason`        | text                          | nullable, required with `decided_team_id`. Shown on the bracket                                                                                                          |
 | `decided_by`            | text                          | nullable. Admin email, like `assigned_by`                                                                                                                                |
 
 **Unique:** `(bracket_id, code)` · **Checks:** each slot's columns match its source; a position
-cannot point to itself; `decided_reason` is set exactly when `decided_team_id` is.
+cannot point to itself; `decided_reason` is required with `decided_team_id` (it can outlive a
+deleted team's decision, unread).
 
 Slot 1 is the better seed or the winners-bracket side. That is what the `reset` condition means
 by "the lower side": slot 2 of the grand final.
@@ -466,30 +473,38 @@ helper is used.
 
 ### Finals tab
 
-`/standings?tab=finals` shows each published bracket in `sort_order`, then the match cards by
-round as today. A competition with no native bracket shows the Challonge embed as today, and one
-with neither shows only the match cards.
+`/standings?tab=finals` shows each published bracket in `sort_order` (admins also see unpublished
+ones, marked), then the match cards by round as today. A competition with no native bracket shows
+the Challonge embed as today, and one with neither shows only the match cards (it used to show an
+empty "Bracket not configured" card). `FinalsBrackets.tsx` makes that choice for both the SM5 and
+Laserball tabs, from `getCompetitionBracketViews()` (`queries/competition-bracket-view.ts`).
 
 ### The bracket component
 
-`apps/web/src/components/competitions/Bracket.tsx`, a server component with a small client part
-for hover and scrolling. It draws positions as cards in columns with SVG connector lines, laid
-out by `section`, `column` and `row`:
+`apps/web/src/components/competitions/Bracket.tsx`, a client component (for hover) fed plain data
+from `getCompetitionBracketViews()`. It draws positions as cards in columns with SVG connector
+lines, laid out by `section`, `column` and `row`:
 
 - Play-in on the far left, the winners bracket on top, the losers bracket below it, the grand
   final (and reset) to the right, the third-place match under the final.
-- **Position card:** the label or code; both teams with seed, logo and short name; each team's
-  match points for the position (4–2, as Challonge showed); the winner in bold and the loser
-  muted. Unknown teams read "Winner of W1-2" / "Loser of W2-1". A walkover reads "Bye". A tiebreak
-  leg appears as a second line. An admin decision shows a small marker with its reason.
-- **Status:** an "In progress" dot while a match has some games, the scheduled time while
-  waiting, "Not needed" (faded) for an unplayed reset.
-- **Links:** the card opens the match (the existing match card dialog); each score links to its
-  game.
-- **Hover a team** to highlight its path through the bracket.
+- **Placement within a band:** the column with the most matches is spaced evenly. Earlier
+  columns, thinned by byes, sit beside the match they feed; later columns sit level with their
+  feeders. Lines follow winners only; a loser dropping into the losers bracket is named on the
+  card it drops into ("Loser of W2-3"), as Challonge does.
+- **Position card:** the code (linking to the match card below), both teams with seed, logo and
+  short name, and each team's score: the match total for SM5 (game points plus match bonus, the
+  4–2 Challonge showed), goals for Laserball. The winner is bold and the loser muted. Unknown
+  teams read "Winner of W1-2" / "Loser of W2-1"; a bye reads "Bye". A played tiebreak leg's score
+  follows in brackets. An admin decision shows an "Admin" marker with its reason on hover.
+- **Status:** "In progress" (or "Tied", or "Tiebreak") while a match has games, the scheduled
+  time while waiting, "Not needed" (faded) for an unplayed reset, and a red "Conflict" with a
+  count in the bracket's title.
+- **Hover a team** to highlight its matches and the lines it advanced along.
 - **Final placements** under the bracket once they are known: 1st, 2nd, 3rd, then shared places.
-- **Small screens:** the bracket scrolls sideways inside its card, with sticky column headings
-  ("Round 1", "Winners Final", "Losers Round 3"). A toggle switches to a list by round for phones.
+- **Small screens:** the bracket scrolls sideways inside its card.
+
+Not built yet: sticky column headings while scrolling, a list-by-round toggle for phones, scores
+linking to their games.
 
 Match cards elsewhere (team page, game page labels) gain the position label:
 **Finals · Winners Final · Game 2 · Team A vs Team B**.

@@ -2,7 +2,15 @@
 // Copyright (C) 2015 Russell Lewis
 
 import { db } from "../client";
-import { competition, game, gameTag, gameTagAssignment, center } from "../schema";
+import {
+  center,
+  competition,
+  competitionBracket,
+  competitionBracketSeed,
+  game,
+  gameTag,
+  gameTagAssignment,
+} from "../schema";
 import { eq, and, ne, gte, lte, desc, asc, sql, inArray } from "drizzle-orm";
 import { slugify, resolveUniqueSlug } from "../lib/slug";
 import { syncBracketsForGame } from "./competition-bracket";
@@ -291,7 +299,19 @@ export async function updateCompetition(
 }
 
 export async function deleteCompetition(id: string): Promise<void> {
-  await db.delete(competition).where(eq(competition.id, id));
+  await db.transaction(async (tx) => {
+    // Brackets first, seeds before positions: a bracket seeded from another bracket's position
+    // would otherwise block the cascade, depending on the order Postgres runs it in.
+    const brackets = tx
+      .select({ id: competitionBracket.id })
+      .from(competitionBracket)
+      .where(eq(competitionBracket.competitionId, id));
+    await tx
+      .delete(competitionBracketSeed)
+      .where(inArray(competitionBracketSeed.bracketId, brackets));
+    await tx.delete(competitionBracket).where(eq(competitionBracket.competitionId, id));
+    await tx.delete(competition).where(eq(competition.id, id));
+  });
 }
 
 export async function bulkAssignGamesToCompetition(

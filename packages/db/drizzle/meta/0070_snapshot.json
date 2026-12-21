@@ -1,5 +1,5 @@
 {
-  "id": "e4b2e5ed-fb7d-403b-95ab-9a929c520c21",
+  "id": "a232ddca-1839-4328-837b-19a97d55aa15",
   "prevId": "6a245f32-3da6-44a5-a63b-8fe2b96527b5",
   "version": "7",
   "dialect": "postgresql",
@@ -1322,7 +1322,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "cbp_slot1_position_id_fk": {
@@ -1396,7 +1396,7 @@
         },
         "cbp_decided_reason_check": {
           "name": "cbp_decided_reason_check",
-          "value": "(\"competition_bracket_position\".\"decided_team_id\" is null) = (\"competition_bracket_position\".\"decided_reason\" is null)"
+          "value": "\"competition_bracket_position\".\"decided_team_id\" is null or \"competition_bracket_position\".\"decided_reason\" is not null"
         },
         "cbp_games_per_match_check": {
           "name": "cbp_games_per_match_check",
@@ -1521,7 +1521,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "cbs_standings_round_id_fk": {

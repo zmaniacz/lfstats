@@ -2,17 +2,19 @@
 // Copyright (C) 2015 Russell Lewis
 
 import { MatchCardSections } from "@/components/competitions/MatchCardSections";
-import { ChallongeBracketCard } from "@/components/competitions/ChallongeBracketCard";
+import { FinalsBrackets } from "@/components/competitions/FinalsBrackets";
 import { getCompetitionMatchResults, type CompetitionMatchResult } from "@lfstats/db";
 
 export async function FinalsContent({
   activeId,
   competitionSlug,
+  isAdmin,
   challongeLink,
   challongeBracketHeight,
 }: {
   activeId: string;
   competitionSlug: string;
+  isAdmin: boolean;
   challongeLink: string | null;
   challongeBracketHeight: number | null;
 }) {
@@ -37,7 +39,10 @@ export async function FinalsContent({
 
   return (
     <>
-      <ChallongeBracketCard
+      <FinalsBrackets
+        competitionId={activeId}
+        competitionSlug={competitionSlug}
+        isAdmin={isAdmin}
         challongeLink={challongeLink}
         challongeBracketHeight={challongeBracketHeight}
       />
