@@ -518,6 +518,13 @@ export async function syncBracket(bracketId: string, depth = 0): Promise<Bracket
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`bracket:${bracketId}`}))`);
     const loaded = await loadBracket(bracketId, tx);
     if (!loaded) return null;
+    // A bracket with games played can't be reseeded, so its seeds lock themselves.
+    if (!loaded.bracket.seedsLockedAt && loaded.legs.some((l) => l.gamesPlayed > 0)) {
+      await tx
+        .update(competitionBracket)
+        .set({ seedsLockedAt: sql`now()` })
+        .where(eq(competitionBracket.id, bracketId));
+    }
     const plan = planBracketSync(loaded.positions, loaded.resolved, loaded.matches);
 
     let changed = 0;

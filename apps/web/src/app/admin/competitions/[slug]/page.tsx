@@ -162,6 +162,20 @@ export default async function CompetitionDetailPage({
               </Button>
             </CardContent>
           </Card>
+
+          {comp.format === "team" && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Brackets</CardTitle>
+              </CardHeader>
+              <CardContent className="flex items-center justify-between">
+                <p className="text-sm text-muted-foreground">Finals brackets</p>
+                <Button asChild variant="outline" size="sm">
+                  <Link href={`/admin/competitions/${comp.slug}/brackets`}>Manage Brackets</Link>
+                </Button>
+              </CardContent>
+            </Card>
+          )}
         </div>
       )}
 

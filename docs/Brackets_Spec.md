@@ -1,8 +1,9 @@
 # Brackets Spec
 
 **Status:** Design settled 2026-12-21. Build steps 1 (schema, resolver, single and double elim
-generators), 2 (syncing results to matches) and 3 (the public bracket) are on branch
-`feat/native-brackets`. Brackets are created with a script until the admin wizard exists:
+generators), 2 (syncing results to matches), 3 (the public bracket) and 4 (the admin wizard and
+editor, not yet tried in a browser) are on branch `feat/native-brackets`. Brackets can also be
+created with a script:
 
 ```sh
 pnpm --filter @lfstats/db create-bracket --competition <slug> --round "Finals" \
@@ -458,6 +459,28 @@ The editor draws the same bracket component as the public page, with admin contr
   cycles, every position reachable, no team source used twice, exactly one final position. A
   bracket that fails validation can be saved as a draft but not published.
 - **Publish / unpublish**, **Regenerate** (while no games are played), **Delete bracket**.
+
+### What step 4 built
+
+- `/admin/competitions/[slug]/brackets` (linked from the competition's admin page) lists the
+  brackets with round, format, size, status and visibility.
+- `/brackets/new` is the wizard on one page: name, round (or a new Finals round), format, size,
+  grand final or third place, games per match, then seeds by standings (whole competition or one
+  round), pool winners first (SM5 only for now) or by hand. Seeds are editable (pick a team,
+  which swaps it with its old seed, or move up/down) and the bracket redraws live below.
+- `/brackets/[bracketId]` is the editor: publish switch, delete (refused while any match has
+  games), a conflicts banner, the bracket, the seeds (save, refresh from standings, lock and
+  unlock), and a table of matches with "Decide winner" (team and required reason), "Clear
+  decision" and "Add tiebreak" (only on a level match).
+- Seeds lock themselves the first time a sync finds games played.
+- Round pages tag bracket matches with their code and swap "Edit Teams"/delete for a link to
+  the bracket; the match page explains that the bracket sets its teams.
+- Queries: `queries/competition-bracket-admin.ts`. Actions: `brackets/actions.ts`, all returning
+  `{ ok, error }`.
+
+Not built yet from this section: drag to reorder seeds (up/down buttons instead), the position
+popover (a table instead), per-pool crossover and play-in seeding, regenerate, "replace teams"
+on a conflict, and the schedule table (times are edited on each match page, as before).
 
 ### Scheduling
 

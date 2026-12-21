@@ -17,6 +17,7 @@ export * from "./queries/apiKeys";
 export * from "./queries/penalties";
 export * from "./queries/competition-bracket";
 export * from "./queries/competition-bracket-view";
+export * from "./queries/competition-bracket-admin";
 export * from "./queries/competition-tournament";
 export * from "./queries/competition-auto-assign";
 export * from "./queries/competition-legacy";

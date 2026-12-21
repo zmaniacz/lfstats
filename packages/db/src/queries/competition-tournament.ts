@@ -28,6 +28,7 @@ import {
   competition,
   lbMatch,
   lbMatchGame,
+  competitionBracketPosition,
 } from "../schema";
 import { mvpPointsSource, mvpPointsSql, type MvpModelRef } from "./mvp-models";
 import {
@@ -245,6 +246,10 @@ export type CompetitionMatchListItem = {
   game2StartTime: Date | null;
   game1Assigned: boolean;
   game2Assigned: boolean;
+  /** A bracket match: its position code ("W2-1", "GF"), and its bracket. Its teams come from
+   * the bracket, so they aren't edited here. */
+  bracketCode: string | null;
+  bracketId: string | null;
 };
 
 export type CompetitionMatchDetail = {
@@ -1030,9 +1035,16 @@ export async function getCompetitionMatchesByRound(
       team2Partner2Id: competitionMatch.team2Partner2Id,
       game1ScheduledStartTime: competitionMatch.game1ScheduledStartTime,
       game2ScheduledStartTime: competitionMatch.game2ScheduledStartTime,
+      bracketCode: competitionBracketPosition.code,
+      bracketId: competitionBracketPosition.bracketId,
+      bracketLeg: competitionMatch.bracketLeg,
     })
     .from(competitionMatch)
     .leftJoin(competitionPool, eq(competitionPool.id, competitionMatch.poolId))
+    .leftJoin(
+      competitionBracketPosition,
+      eq(competitionBracketPosition.id, competitionMatch.bracketPositionId),
+    )
     .where(eq(competitionMatch.roundId, roundId))
     .orderBy(asc(competitionMatch.matchNumber));
 
@@ -1095,6 +1107,10 @@ export async function getCompetitionMatchesByRound(
       game2StartTime: entry?.startTimes.get(2) ?? null,
       game1Assigned: entry?.numbers.has(1) ?? false,
       game2Assigned: entry?.numbers.has(2) ?? false,
+      bracketCode: m.bracketCode
+        ? `${m.bracketCode}${m.bracketLeg && m.bracketLeg > 1 ? " tiebreak" : ""}`
+        : null,
+      bracketId: m.bracketId,
     };
   });
 }
