@@ -527,3 +527,39 @@ export function defaultPositionLabel(
       return "Placement";
   }
 }
+
+/**
+ * Whether every match the bracket needs has been decided: it has a champion, and no position
+ * is still waiting, ready, in progress or in conflict.
+ */
+export function isBracketComplete(
+  championTeamId: string | null,
+  statuses: Iterable<PositionStatus>,
+): boolean {
+  if (championTeamId === null) return false;
+  for (const s of statuses) {
+    if (s !== "decided" && s !== "walkover" && s !== "not_needed") return false;
+  }
+  return true;
+}
+
+/**
+ * One rank per team. Teams sharing a placement (two 5th, losing in the same round) are ordered
+ * by bracket seed, best seed first, and take consecutive ranks from that placement (5th, 6th);
+ * an unseeded team goes after seeded ones. Ranks count from each placement, not from 1, so a
+ * bracket still in play, which knows only its knocked-out teams, ranks them correctly too.
+ */
+export function rankPlacements(
+  placements: { teamId: string; placement: number }[],
+  seedOf: (teamId: string) => number | null,
+): { teamId: string; placement: number; rank: number }[] {
+  const seed = (id: string) => seedOf(id) ?? Number.POSITIVE_INFINITY;
+  const sorted = [...placements].sort(
+    (a, b) => a.placement - b.placement || seed(a.teamId) - seed(b.teamId),
+  );
+  return sorted.map((p, i) => {
+    let before = 0;
+    for (let j = i - 1; j >= 0 && sorted[j]!.placement === p.placement; j--) before++;
+    return { ...p, rank: p.placement + before };
+  });
+}

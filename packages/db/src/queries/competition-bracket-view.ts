@@ -6,6 +6,8 @@ import { db } from "../client";
 import { competition, competitionBracket, competitionTeam } from "../schema";
 import {
   defaultPositionLabel,
+  isBracketComplete,
+  rankPlacements,
   resolveBracket,
   type BracketPosition,
   type BracketSection,
@@ -63,6 +65,8 @@ export interface BracketViewPosition {
   column: number;
   row: number;
   label: string;
+  /** A grand final reset, played only if the losers-bracket team wins the grand final. */
+  isReset: boolean;
   status: PositionStatus;
   side1: BracketViewSide;
   side2: BracketViewSide;
@@ -90,6 +94,10 @@ export interface BracketView {
   teams: Record<string, BracketViewTeam>;
   championTeamId: string | null;
   placements: { teamId: string; placement: number }[];
+  /** Every needed match is decided, so the final order stands. */
+  complete: boolean;
+  /** `placements` one team per rank, shared placements split by bracket seed. */
+  finalOrder: { teamId: string; placement: number; rank: number }[];
   conflictCount: number;
 }
 
@@ -245,6 +253,7 @@ function toBracketView(b: ViewSource, ctx: ViewContext): BracketView {
       column: p.column,
       row: p.row,
       label: p.label ?? defaultPositionLabel(p, columns.get(p.section)!, doubleElim),
+      isReset: p.condition === "reset",
       status: r.status,
       side1: side(r.side1, first?.side1Score ?? null),
       side2: side(r.side2, first?.side2Score ?? null),
@@ -277,6 +286,11 @@ function toBracketView(b: ViewSource, ctx: ViewContext): BracketView {
     ),
     championTeamId: b.resolved.championTeamId,
     placements: b.resolved.placements,
+    complete: isBracketComplete(
+      b.resolved.championTeamId,
+      positions.map((p) => p.status),
+    ),
+    finalOrder: rankPlacements(b.resolved.placements, (t) => seedOf.get(t) ?? null),
     conflictCount: positions.filter((p) => p.status === "conflict").length,
   };
 }
@@ -378,9 +392,10 @@ export async function getCompetitionBracketsApi(competitionId: string): Promise<
       name: v.name,
       gameType: v.gameType,
       champion: slugOf(v.championTeamId),
-      placements: v.placements.map((p) => ({
+      // One team per place: shared placements split by bracket seed, as the Finals tab shows.
+      placements: v.finalOrder.map((p) => ({
         team: slugOf(p.teamId) ?? "",
-        placement: p.placement,
+        placement: p.rank,
       })),
       teams: Object.fromEntries(
         Object.values(v.teams).map((t) => [

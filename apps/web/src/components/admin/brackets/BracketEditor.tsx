@@ -200,7 +200,7 @@ export function BracketEditor({
         </Alert>
       )}
 
-      <Bracket bracket={view} competitionSlug={competitionSlug} showTitle />
+      <Bracket bracket={view} competitionSlug={competitionSlug} showTitle showUnplayedReset />
 
       <SeedsCard
         // A save, or another admin's, replaces the list being edited.

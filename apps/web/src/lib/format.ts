@@ -169,3 +169,8 @@ export function formatOrdinal(n: number): string {
       return `${n}th`;
   }
 }
+
+/** "Hidden Valley Sanch (SYRA)"; just the name when there is no short name or it adds nothing. */
+export function formatTeamWithShortName(name: string, shortName: string | null): string {
+  return shortName && shortName !== name ? `${name} (${shortName})` : name;
+}

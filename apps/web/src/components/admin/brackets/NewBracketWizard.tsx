@@ -483,7 +483,9 @@ export function NewBracketWizard({
         </CardContent>
       </Card>
 
-      {view && <Bracket bracket={view} competitionSlug={competitionSlug} showTitle />}
+      {view && (
+        <Bracket bracket={view} competitionSlug={competitionSlug} showTitle showUnplayedReset />
+      )}
 
       {error && (
         <Alert variant="destructive">

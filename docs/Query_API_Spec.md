@@ -1219,8 +1219,8 @@ Query parameters: `include_schedule` and `include_rosters`, as `true`/`false`, b
   record, not necessarily the winner. Every team response carries a warning saying so. When the
   competition has a published native bracket, **`brackets`** answers "who won" and "where did they
   finish" directly from each bracket's `champion` and `placements` (from
-  `getCompetitionBracketViews`; `placements` fill in as teams are knocked out, and a play-in has
-  none), and the warning points there. Otherwise pass `include_schedule` and read the finals
+  `getCompetitionBracketViews`; `placements` fill in as teams are knocked out, one team per place
+  with teams out in the same round ordered by bracket seed, and a play-in has none), and the warning points there. Otherwise pass `include_schedule` and read the finals
   games.
 - **`schedule`** lists every scheduled or played game (SM5) or half (Laserball), finals included,
   in scheduled order with unscheduled entries last. An entry not yet played has a
