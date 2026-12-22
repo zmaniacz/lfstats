@@ -5,6 +5,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { MedalIcon } from "@phosphor-icons/react";
 import type {
   BracketSection,
   BracketView,
@@ -12,10 +13,10 @@ import type {
   BracketViewSide,
 } from "@lfstats/db";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TeamLogo } from "@/components/teams/TeamLogo";
-import { formatDateTime, formatOrdinal } from "@/lib/format";
+import { formatDateTime, formatOrdinal, formatTeamWithShortName } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 // Layout, in pixels.
@@ -35,19 +36,30 @@ interface Placed {
 /**
  * A native finals bracket: positions as cards in columns, joined by lines from each match to
  * the one its winner goes on to. Play-in on the left, the winners bracket on top, the losers
- * bracket under it, the grand final (and reset) and third-place match on the right.
+ * bracket under it, the grand final (and reset) and third-place match on the right. Once every
+ * match is decided, the medal winners and the rest of the final order sit above it.
+ *
+ * A grand final reset is drawn only once it is needed; `showUnplayedReset` (the admin editor
+ * and wizard) draws it regardless.
  */
 export function Bracket({
   bracket,
   competitionSlug,
   showTitle,
+  showUnplayedReset = false,
 }: {
   bracket: BracketView;
   competitionSlug: string;
   showTitle: boolean;
+  showUnplayedReset?: boolean;
 }) {
   const [hoverTeam, setHoverTeam] = useState<string | null>(null);
-  const { placed, headings, width, height } = layout(bracket.positions);
+  const shown = showUnplayedReset
+    ? bracket.positions
+    : bracket.positions.filter(
+        (p) => !(p.isReset && (p.status === "waiting" || p.status === "not_needed")),
+      );
+  const { placed, headings, width, height } = layout(shown);
   const byId = new Map(placed.map((pl) => [pl.p.id, pl]));
 
   // Lines follow winners only; a loser dropping into the losers bracket is named on its card.
@@ -64,8 +76,6 @@ export function Bracket({
     }
   }
 
-  const champion = bracket.championTeamId ? bracket.teams[bracket.championTeamId] : null;
-
   return (
     <Card>
       <CardHeader>
@@ -78,9 +88,11 @@ export function Bracket({
             </Badge>
           )}
         </CardTitle>
-        {champion && <CardDescription>Champion: {champion.name}</CardDescription>}
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
+        {bracket.complete && bracket.finalOrder.length > 0 && (
+          <FinalStandings bracket={bracket} competitionSlug={competitionSlug} />
+        )}
         <div className="overflow-x-auto pb-2">
           <div className="relative" style={{ width, height }}>
             <svg
@@ -131,9 +143,6 @@ export function Bracket({
             ))}
           </div>
         </div>
-        {bracket.placements.length > 0 && (
-          <Placements bracket={bracket} competitionSlug={competitionSlug} />
-        )}
       </CardContent>
     </Card>
   );
@@ -301,38 +310,77 @@ function SideRow({
   );
 }
 
-function Placements({
+const MEDALS = [
+  { label: "1st", className: "text-amber-400" },
+  { label: "2nd", className: "text-slate-400" },
+  { label: "3rd", className: "text-amber-700" },
+] as const;
+
+/** The medal winners, then everyone else in final order (shared placements split by seed). */
+function FinalStandings({
   bracket,
   competitionSlug,
 }: {
   bracket: BracketView;
   competitionSlug: string;
 }) {
+  const podium = bracket.finalOrder.slice(0, MEDALS.length);
+  const rest = bracket.finalOrder.slice(MEDALS.length);
+  const teamLink = (teamId: string, className?: string) => {
+    const team = bracket.teams[teamId];
+    if (!team) return <span className={className}>Unknown team</span>;
+    return (
+      <Link
+        href={`/competitions/${competitionSlug}/teams/${team.slug}`}
+        className={cn("hover:underline", className)}
+        title={team.name}
+      >
+        {formatTeamWithShortName(team.name, team.shortName)}
+      </Link>
+    );
+  };
+
   return (
-    <div className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium">Final placements</h3>
-      <ol className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
-        {bracket.placements.map(({ teamId, placement }) => {
+    <div className="flex flex-col gap-3">
+      <ol className="grid gap-3 sm:grid-cols-3" aria-label="Final standings">
+        {podium.map(({ teamId }, i) => {
+          const medal = MEDALS[i]!;
           const team = bracket.teams[teamId];
           return (
-            <li key={teamId} className="flex items-center gap-2">
-              <span className="w-8 text-muted-foreground tabular-nums">
-                {formatOrdinal(placement)}
-              </span>
-              {team ? (
-                <Link
-                  href={`/competitions/${competitionSlug}/teams/${team.slug}`}
-                  className="hover:underline"
-                >
-                  {team.name}
-                </Link>
-              ) : (
-                "Unknown team"
-              )}
+            <li
+              key={teamId}
+              className="flex min-w-0 items-center gap-3 rounded-md border bg-muted/30 px-3 py-2"
+            >
+              <MedalIcon
+                weight="fill"
+                className={cn("size-8 shrink-0", medal.className)}
+                aria-hidden
+              />
+              <TeamLogo
+                teamId={teamId}
+                hasLogo={team?.hasLogo ?? false}
+                logoVersion={team?.logoVersion}
+                name={team?.name ?? "?"}
+                size={32}
+              />
+              <div className="flex min-w-0 flex-col">
+                <span className="text-xs text-muted-foreground">{medal.label}</span>
+                {teamLink(teamId, "font-semibold leading-tight break-words")}
+              </div>
             </li>
           );
         })}
       </ol>
+      {rest.length > 0 && (
+        <ol className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
+          {rest.map(({ teamId, rank }) => (
+            <li key={teamId} className="flex items-center gap-1.5">
+              <span className="tabular-nums">{formatOrdinal(rank)}</span>
+              {teamLink(teamId, "text-foreground")}
+            </li>
+          ))}
+        </ol>
+      )}
     </div>
   );
 }

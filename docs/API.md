@@ -645,7 +645,9 @@ ids are exposed.
 - **`score`** is the SM5 match total (game points plus match bonus) or Laserball goals; null
   until played. `legs` has a second entry when a drawn match went to a one-game tiebreak.
 - **`placements`** fill in as teams are knocked out; `champion` and place 2 come from the final
-  (or the grand final, when no reset was needed). A play-in bracket has no champion or
+  (or the grand final, when no reset was needed). Every team gets its own place: teams knocked
+  out in the same round are ordered by bracket seed, best seed first, and take consecutive places
+  (two teams out in the same losers round are 5th and 6th, not both 5th), as the Finals tab shows. A play-in bracket has no champion or
   placements: its winners become seeds of another bracket.
 - **`feeds`** say which position's winner or loser fills each slot, for drawing connector lines.
 - `decidedByAdmin` marks a position an admin decided over the match result, with the reason.

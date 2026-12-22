@@ -80,7 +80,8 @@ async function competitionBrackets(competitionId: string, competitionSlug: strin
       name: v.name,
       status: v.championTeamId ? "complete" : played.length > 0 ? "in_progress" : "not_started",
       champion: v.championTeamId ? team(v.championTeamId) : null,
-      placements: v.placements.map((p) => ({ placement: p.placement, ...team(p.teamId) })),
+      // One team per place: shared placements split by bracket seed, as the Finals tab shows.
+      placements: v.finalOrder.map((p) => ({ placement: p.rank, ...team(p.teamId) })),
       matches_played: played.length,
       matches_left: open.length,
       web_url: `${siteUrl()}/standings?competition=${competitionSlug}&tab=finals`,

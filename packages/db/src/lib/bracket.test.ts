@@ -5,6 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   defaultPositionLabel,
+  isBracketComplete,
+  rankPlacements,
   resolveBracket,
   validateBracket,
   type BracketLegResult,
@@ -278,6 +280,73 @@ test("internationals_2026: 10-team double elim with six byes", () => {
   assert.equal(placementOf(result, "The Expendables"), 9);
   assert.equal(placementOf(result, "Armagedd You"), 9);
   assert.equal(result.placements.length, 10);
+
+  assert.ok(
+    isBracketComplete(
+      result.championTeamId,
+      [...result.positions.values()].map((r) => r.status),
+    ),
+  );
+  // Shared placements are split by seed: Altitude (4) over NLFJ (6), HYBRIS (7) over Sweets (8).
+  const seedOf = (team: string) => seeds.indexOf(team) + 1 || null;
+  assert.deepEqual(
+    rankPlacements(result.placements, seedOf).map((p) => `${p.rank} ${p.teamId}`),
+    [
+      "1 Hidden Valley Sanch",
+      "2 Utah Heatseekers",
+      "3 Team Olympus",
+      "4 Loveland Reloaded",
+      "5 Altitude Issues",
+      "6 No Lives From Jackal",
+      "7 HYBRIS",
+      "8 Sweets And Savory",
+      "9 The Expendables",
+      "10 Armagedd You",
+    ],
+  );
+});
+
+test("isBracketComplete: needs a champion and nothing left to play", () => {
+  assert.equal(isBracketComplete(null, ["decided"]), false);
+  assert.equal(isBracketComplete("a", ["decided", "not_needed", "walkover"]), true);
+  assert.equal(isBracketComplete("a", ["decided", "conflict"]), false);
+  assert.equal(isBracketComplete("a", ["decided", "ready"]), false);
+});
+
+test("rankPlacements: a bracket in play ranks its knocked-out teams from their placement", () => {
+  // Only the first losers round is done: two teams share 9th.
+  assert.deepEqual(
+    rankPlacements(
+      [
+        { teamId: "x", placement: 9 },
+        { teamId: "y", placement: 9 },
+      ],
+      (t) => (t === "x" ? 10 : 9),
+    ).map((p) => [p.teamId, p.rank]),
+    [
+      ["y", 9],
+      ["x", 10],
+    ],
+  );
+});
+
+test("rankPlacements: unseeded teams go after seeded ones in a shared placement", () => {
+  const seeds: Record<string, number | null> = { a: 2, b: null, c: 5 };
+  assert.deepEqual(
+    rankPlacements(
+      [
+        { teamId: "b", placement: 3 },
+        { teamId: "c", placement: 3 },
+        { teamId: "a", placement: 1 },
+      ],
+      (t) => seeds[t] ?? null,
+    ).map((p) => [p.teamId, p.rank]),
+    [
+      ["a", 1],
+      ["c", 3],
+      ["b", 4],
+    ],
+  );
 });
 
 test("europe_championship_2026: 5-team double elim where the reset is played", () => {

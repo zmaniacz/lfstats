@@ -537,7 +537,9 @@ from `getCompetitionBracketViews()`. It draws positions as cards in columns with
 lines, laid out by `section`, `column` and `row`:
 
 - Play-in on the far left, the winners bracket on top, the losers bracket below it, the grand
-  final (and reset) to the right, the third-place match under the final.
+  final to the right, the third-place match under the final. The reset is drawn beside the
+  grand final only once it is needed (the losers-bracket team won the grand final); the admin
+  editor and wizard preview (`showUnplayedReset`) always draw it.
 - **Placement within a band:** the column with the most matches is spaced evenly. Earlier
   columns, thinned by byes, sit beside the match they feed; later columns sit level with their
   feeders. Lines follow winners only; a loser dropping into the losers bracket is named on the
@@ -548,10 +550,15 @@ lines, laid out by `section`, `column` and `row`:
   teams read "Winner of W1-2" / "Loser of W2-1"; a bye reads "Bye". A played tiebreak leg's score
   follows in brackets. An admin decision shows an "Admin" marker with its reason on hover.
 - **Status:** "In progress" (or "Tied", or "Tiebreak") while a match has games, the scheduled
-  time while waiting, "Not needed" (faded) for an unplayed reset, and a red "Conflict" with a
+  time while waiting, "Not needed" (faded) for an unplayed reset where it is drawn, and a red "Conflict" with a
   count in the bracket's title.
 - **Hover a team** to highlight its matches and the lines it advanced along.
-- **Final placements** under the bracket once they are known: 1st, 2nd, 3rd, then shared places.
+- **Final standings** above the bracket once it is complete (`BracketView.complete`: a champion
+  and no position waiting, ready, in progress or in conflict): 1st, 2nd and 3rd as gold, silver
+  and bronze medal tiles (Phosphor `MedalIcon`) with logos, then everyone else in smaller text.
+  The order is `BracketView.finalOrder` (`rankPlacements()`): placements best first, teams
+  sharing one (two 5th) ordered by bracket seed, so every team gets its own rank. Nothing shows
+  before the bracket is complete. The public API and `lfstats_competition` report the same order.
 - **Small screens:** the bracket scrolls sideways inside its card.
 
 Not built yet: sticky column headings while scrolling, a list-by-round toggle for phones, scores
