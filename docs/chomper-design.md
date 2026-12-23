@@ -218,7 +218,7 @@ When someone plays under another member's login, or without logging in at all (a
 
 ## Drizzle Patterns
 
-All queries in `packages/db/queries/chomper.ts` use these patterns:
+All queries in `packages/db/src/queries/chomper.ts` use these patterns:
 
 ### Upsert
 
