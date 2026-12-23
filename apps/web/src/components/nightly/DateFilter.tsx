@@ -31,10 +31,13 @@ function formatDisplay(s: string): string {
 export function DateFilter({
   selected,
   gameDates,
+  centerSlug,
   basePath = "/nightly",
 }: {
   selected: string;
   gameDates: string[];
+  /** The center whose dates these are; the URL must name it alongside the date. */
+  centerSlug: string;
   basePath?: string;
 }) {
   const router = useRouter();
@@ -43,6 +46,7 @@ export function DateFilter({
   function handleSelect(value: string | null) {
     if (!value) return;
     const params = new URLSearchParams(searchParams.toString());
+    params.set("center", centerSlug);
     params.set("date", value);
     router.push(`${basePath}?${params.toString()}`);
   }

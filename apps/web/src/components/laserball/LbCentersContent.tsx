@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2015 Russell Lewis
 
-import Link from "next/link";
+import { CenterLink } from "@/components/filters/ViewFiltersProvider";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Table,
@@ -47,12 +47,9 @@ export async function LbCentersContent({ scopeFilter }: { scopeFilter: GameScope
               {centers.map((c) => (
                 <TableRow key={c.centerId}>
                   <TableCell>
-                    <Link
-                      href={`/centers/${c.centerSlug}?game=lb`}
-                      className="hover:underline font-medium"
-                    >
+                    <CenterLink slug={c.centerSlug} className="hover:underline font-medium">
                       {c.centerName}
-                    </Link>
+                    </CenterLink>
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
                     {c.games.toLocaleString("en-US")}

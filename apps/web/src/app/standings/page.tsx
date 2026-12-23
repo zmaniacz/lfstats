@@ -23,6 +23,7 @@ import { UnenrolledPlayersBlock } from "@/components/competitions/UnenrolledPlay
 import { StandingsTabs } from "./StandingsTabs";
 import { FinalsBrackets } from "@/components/competitions/FinalsBrackets";
 import { LbStandingsContent } from "@/components/competitions/LbStandingsContent";
+import { HubFilters } from "@/components/filters/HubFilters";
 import { resolveFilterContext } from "@/lib/filter-context";
 import {
   enrollAllSoloPlayersAction,
@@ -37,6 +38,7 @@ export default async function StandingsPage({
 }: {
   searchParams: Promise<{
     mvp?: string | string[];
+    game?: string;
     scope?: string;
     competition?: string;
     round?: string;
@@ -50,17 +52,18 @@ export default async function StandingsPage({
   // A competition is SM5 or Laserball, never both, so the picker offers every competition and
   // the selected one decides which standings render. There is no game-type toggle here.
   const ctx = await resolveFilterContext(sp, {
-    allowedScopes: ["competition"],
-    defaultScope: "competition",
-    competitionGameType: "all",
+    page: "hub",
+    competitionOnly: true,
   });
 
   if (ctx.competitions.length === 0 || !ctx.competition) {
     return (
-      <div className="p-6 space-y-4">
-        <StandingsHeader ctx={ctx} competitionSlug={null} isAdmin={false} />
-        <p className="text-muted-foreground text-sm">No competitive competitions found.</p>
-      </div>
+      <HubFilters ctx={ctx}>
+        <div className="p-6 space-y-4">
+          <StandingsHeader ctx={ctx} competitionSlug={null} isAdmin={false} />
+          <p className="text-muted-foreground text-sm">No competitive competitions found.</p>
+        </div>
+      </HubFilters>
     );
   }
 
@@ -80,19 +83,21 @@ export default async function StandingsPage({
   // definition.
   if (activeComp.format === "none") {
     return (
-      <div className="p-6 space-y-6">
-        <StandingsHeader ctx={ctx} competitionSlug={activeComp.slug} isAdmin={isAdmin} />
+      <HubFilters ctx={ctx}>
+        <div className="p-6 space-y-6">
+          <StandingsHeader ctx={ctx} competitionSlug={activeComp.slug} isAdmin={isAdmin} />
 
-        <p className="text-muted-foreground text-sm">
-          This event&apos;s scoring is maintained elsewhere — LFstats is a record of its games and
-          scorecards only.
-        </p>
+          <p className="text-muted-foreground text-sm">
+            This event&apos;s scoring is maintained elsewhere — LFstats is a record of its games and
+            scorecards only.
+          </p>
 
-        <MvpModelNotice model={mvpModel} />
-        <Suspense key={activeComp.slug + mvpModel?.version} fallback={<NightlySkeleton />}>
-          <NoScoringContent competitionId={activeId} mvpModel={mvpModel} />
-        </Suspense>
-      </div>
+          <MvpModelNotice model={mvpModel} />
+          <Suspense key={activeComp.slug + mvpModel?.version} fallback={<NightlySkeleton />}>
+            <NoScoringContent competitionId={activeId} mvpModel={mvpModel} />
+          </Suspense>
+        </div>
+      </HubFilters>
     );
   }
 
@@ -104,25 +109,27 @@ export default async function StandingsPage({
     const unenrolled = isAdmin ? await getSoloCompetitionUnenrolledPlayers(activeId) : [];
 
     return (
-      <div className="p-6 space-y-6">
-        {isAdmin && (
-          <UnenrolledPlayersBlock
-            players={unenrolled}
-            enrollAction={enrollSoloPlayerAction.bind(null, activeId)}
-            enrollAllAction={enrollAllSoloPlayersAction.bind(null, activeId)}
-          />
-        )}
-        <StandingsHeader ctx={ctx} competitionSlug={activeComp.slug} isAdmin={isAdmin} />
+      <HubFilters ctx={ctx}>
+        <div className="p-6 space-y-6">
+          {isAdmin && (
+            <UnenrolledPlayersBlock
+              players={unenrolled}
+              enrollAction={enrollSoloPlayerAction.bind(null, activeId)}
+              enrollAllAction={enrollAllSoloPlayersAction.bind(null, activeId)}
+            />
+          )}
+          <StandingsHeader ctx={ctx} competitionSlug={activeComp.slug} isAdmin={isAdmin} />
 
-        <MvpModelNotice model={mvpModel} />
-        <Suspense key={activeComp.slug + mvpModel?.version} fallback={<StandingsSkeleton />}>
-          <SoloStandingsContent
-            activeId={activeId}
-            competitionName={activeComp.name}
-            mvpModel={mvpModel}
-          />
-        </Suspense>
-      </div>
+          <MvpModelNotice model={mvpModel} />
+          <Suspense key={activeComp.slug + mvpModel?.version} fallback={<StandingsSkeleton />}>
+            <SoloStandingsContent
+              activeId={activeId}
+              competitionName={activeComp.name}
+              mvpModel={mvpModel}
+            />
+          </Suspense>
+        </div>
+      </HubFilters>
     );
   }
 
@@ -151,6 +158,63 @@ export default async function StandingsPage({
   // goals — see LbStandingsContent.
   if (activeComp.gameType === "lb") {
     return (
+      <HubFilters ctx={ctx}>
+        <div className="p-6 space-y-6">
+          {isAdmin && <UnassignedGamesBlock games={unassignedGames} />}
+          <StandingsHeader
+            ctx={ctx}
+            competitionSlug={activeComp.slug}
+            isAdmin={isAdmin}
+            followCompetitionId={followCompetitionId}
+          />
+          <StandingsTabs
+            defaultTab={activeTab}
+            hasFinals={finalsRounds.length > 0}
+            standingsContent={
+              <>
+                {standingsRounds.length > 1 && (
+                  <RoundFilter
+                    competitionSlug={activeComp.slug}
+                    rounds={standingsRounds.map((r) => ({ id: r.id, name: r.name }))}
+                    activeRoundId={activeRoundId}
+                  />
+                )}
+                <Suspense key={contentKey} fallback={<StandingsSkeleton />}>
+                  <LbStandingsContent
+                    activeId={activeId}
+                    activeRoundId={activeRoundId}
+                    competitionSlug={activeComp.slug}
+                    competitionName={activeComp.name}
+                  />
+                </Suspense>
+              </>
+            }
+            finalsContent={
+              <Suspense fallback={<StandingsSkeleton />}>
+                <FinalsBrackets
+                  competitionId={activeId}
+                  competitionSlug={activeComp.slug}
+                  isAdmin={isAdmin}
+                  challongeLink={activeComp.challongeLink}
+                  challongeBracketHeight={activeComp.challongeBracketHeight}
+                />
+                <LbStandingsContent
+                  activeId={activeId}
+                  activeRoundId={null}
+                  competitionSlug={activeComp.slug}
+                  competitionName={activeComp.name}
+                  finals
+                />
+              </Suspense>
+            }
+          />
+        </div>
+      </HubFilters>
+    );
+  }
+
+  return (
+    <HubFilters ctx={ctx}>
       <div className="p-6 space-y-6">
         {isAdmin && <UnassignedGamesBlock games={unassignedGames} />}
         <StandingsHeader
@@ -159,6 +223,7 @@ export default async function StandingsPage({
           isAdmin={isAdmin}
           followCompetitionId={followCompetitionId}
         />
+
         <StandingsTabs
           defaultTab={activeTab}
           hasFinals={finalsRounds.length > 0}
@@ -171,86 +236,32 @@ export default async function StandingsPage({
                   activeRoundId={activeRoundId}
                 />
               )}
+
               <Suspense key={contentKey} fallback={<StandingsSkeleton />}>
-                <LbStandingsContent
+                <StandingsContent
                   activeId={activeId}
                   activeRoundId={activeRoundId}
+                  activeRoundType={activeRoundType}
                   competitionSlug={activeComp.slug}
                   competitionName={activeComp.name}
+                  format={activeComp.format}
                 />
               </Suspense>
             </>
           }
           finalsContent={
             <Suspense fallback={<StandingsSkeleton />}>
-              <FinalsBrackets
-                competitionId={activeId}
+              <FinalsContent
+                activeId={activeId}
                 competitionSlug={activeComp.slug}
                 isAdmin={isAdmin}
                 challongeLink={activeComp.challongeLink}
                 challongeBracketHeight={activeComp.challongeBracketHeight}
               />
-              <LbStandingsContent
-                activeId={activeId}
-                activeRoundId={null}
-                competitionSlug={activeComp.slug}
-                competitionName={activeComp.name}
-                finals
-              />
             </Suspense>
           }
         />
       </div>
-    );
-  }
-
-  return (
-    <div className="p-6 space-y-6">
-      {isAdmin && <UnassignedGamesBlock games={unassignedGames} />}
-      <StandingsHeader
-        ctx={ctx}
-        competitionSlug={activeComp.slug}
-        isAdmin={isAdmin}
-        followCompetitionId={followCompetitionId}
-      />
-
-      <StandingsTabs
-        defaultTab={activeTab}
-        hasFinals={finalsRounds.length > 0}
-        standingsContent={
-          <>
-            {standingsRounds.length > 1 && (
-              <RoundFilter
-                competitionSlug={activeComp.slug}
-                rounds={standingsRounds.map((r) => ({ id: r.id, name: r.name }))}
-                activeRoundId={activeRoundId}
-              />
-            )}
-
-            <Suspense key={contentKey} fallback={<StandingsSkeleton />}>
-              <StandingsContent
-                activeId={activeId}
-                activeRoundId={activeRoundId}
-                activeRoundType={activeRoundType}
-                competitionSlug={activeComp.slug}
-                competitionName={activeComp.name}
-                format={activeComp.format}
-              />
-            </Suspense>
-          </>
-        }
-        finalsContent={
-          <Suspense fallback={<StandingsSkeleton />}>
-            <FinalsContent
-              activeId={activeId}
-              competitionSlug={activeComp.slug}
-              isAdmin={isAdmin}
-              challongeLink={activeComp.challongeLink}
-              challongeBracketHeight={activeComp.challongeBracketHeight}
-            />
-          </Suspense>
-        }
-      />
-    </div>
+    </HubFilters>
   );
 }

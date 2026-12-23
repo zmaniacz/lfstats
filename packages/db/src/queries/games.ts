@@ -953,6 +953,22 @@ async function buildGameDetails(
   });
 }
 
+/** Where any game (SM5, Laserball or PDF-era) belongs: its center and, if it has one, competition. */
+export async function getGameFilterContext(
+  gameId: string,
+): Promise<{ centerSlug: string; competitionSlug: string | null } | null> {
+  const [row] = await db
+    .select({
+      centerSlug: sql<string>`concat(${center.countryCode}::text, '-', ${center.siteCode}::text)`,
+      competitionSlug: competition.slug,
+    })
+    .from(game)
+    .innerJoin(center, eq(game.centerId, center.id))
+    .leftJoin(competition, eq(game.competitionId, competition.id))
+    .where(eq(game.id, gameId));
+  return row ?? null;
+}
+
 /** Every non-competition SM5 game a center played on one date, in full detail. */
 export async function getNightlyDetails(
   centerId: string,

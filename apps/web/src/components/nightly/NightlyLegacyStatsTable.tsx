@@ -5,6 +5,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { PlayerLink } from "@/components/filters/ViewFiltersProvider";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import type { PdfNightlyScorecard } from "@lfstats/db";
 import { Badge } from "@/components/ui/badge";
@@ -216,12 +217,9 @@ export function NightlyLegacyStatsTable({ rows }: { rows: PdfNightlyScorecard[] 
                   return (
                     <TableRow key={row.id} className={row.eliminated ? "opacity-60" : ""}>
                       <TableCell className="font-medium">
-                        <Link
-                          href={`/players/${row.iplId.replace(/^#/, "")}`}
-                          className="hover:underline"
-                        >
+                        <PlayerLink iplId={row.iplId} className="hover:underline">
                           {row.callsign}
-                        </Link>{" "}
+                        </PlayerLink>{" "}
                         {row.eliminated && (
                           <Badge variant="destructive" className="text-xs px-1 py-0">
                             OUT

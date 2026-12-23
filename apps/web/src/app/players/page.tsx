@@ -13,32 +13,30 @@ import { PlayersContent } from "@/components/players/PlayersContent";
 import { PlayersSkeleton } from "@/components/players/PlayersSkeleton";
 import { LbPlayersContent } from "@/components/laserball/LbPlayersContent";
 import { hasMatchStructure } from "@lfstats/db";
-import { resolveFilterContext, resolveGameType, toGameScopeFilter } from "@/lib/filter-context";
+import { filterKey, resolveFilterContext, toGameScopeFilter } from "@/lib/filter-context";
+import type { FilterSearchParams } from "@/lib/filter-state";
+import { HubFilters } from "@/components/filters/HubFilters";
 
 export const metadata: Metadata = { title: "Players" };
 
 export default async function PlayersPage({
   searchParams,
 }: {
-  searchParams: Promise<{
-    mvp?: string | string[];
-    scope?: string;
-    center?: string;
-    competition?: string;
-    from?: string;
-    to?: string;
-    pool?: string;
-    finals?: string;
-    mercs?: string;
-    game?: string;
-  }>;
+  searchParams: Promise<
+    FilterSearchParams & {
+      mvp?: string | string[];
+      pool?: string;
+      finals?: string;
+      mercs?: string;
+    }
+  >;
 }) {
   const sp = await searchParams;
   const mvpModel = await resolveMvpModel(sp.mvp);
-  const gameType = await resolveGameType(sp.game);
-  const ctx = await resolveFilterContext(sp, { gameType });
+  const ctx = await resolveFilterContext(sp, { page: "hub" });
+  const { gameType, scope } = ctx.filters;
 
-  const specificCompetition = ctx.scope === "competition" && ctx.competition !== null;
+  const specificCompetition = scope === "competition" && ctx.competition !== null;
   const useCompetitionView = gameType === "sm5" && specificCompetition;
 
   const showPool = sp.pool !== "0";
@@ -46,74 +44,60 @@ export default async function PlayersPage({
   const showMercs = sp.mercs === "1";
   const options = { showPool, showFinals, showMercs };
 
-  const contentKey = [
-    gameType,
-    ctx.scope,
-    ctx.center?.slug ?? null,
-    ctx.competition?.slug ?? null,
-    ctx.dateFrom,
-    ctx.dateTo,
-    showPool,
-    showFinals,
-    showMercs,
-  ].join("|");
+  const contentKey = [filterKey(ctx.filters), showPool, showFinals, showMercs].join("|");
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="space-y-4">
-        <h1 className="text-2xl font-bold">Players</h1>
-        <div className="flex items-center gap-3 flex-wrap">
-          <GameTypeToggle active={gameType} />
-          <FilterBar
-            basePath="/players"
-            gameType={gameType}
-            scope={ctx.scope}
-            activeCenterSlug={ctx.center?.slug ?? null}
-            activeCompetitionSlug={ctx.competition?.slug ?? null}
-            activeDateFrom={ctx.dateFrom}
-            activeDateTo={ctx.dateTo}
-            centers={ctx.centers}
-            competitions={ctx.competitions}
-            extras={{
-              pool: sp.pool,
-              finals: sp.finals,
-              mercs: sp.mercs,
-              game: gameType === "lb" ? "lb" : null,
-            }}
-          />
-        </div>
-      </div>
-
-      {gameType === "lb" ? (
-        // One competition is a small sample, so no minimum, as for SM5.
-        <MinGamesProvider enabled={!specificCompetition}>
-          <Suspense key={contentKey} fallback={<PlayersSkeleton tables={1} />}>
-            <LbPlayersContent scopeFilter={toGameScopeFilter(ctx)} />
-          </Suspense>
-        </MinGamesProvider>
-      ) : (
-        <MinGamesProvider enabled={!useCompetitionView}>
-          {/* Rounds/finals/mercs are match-structure concepts; only a team competition has them. */}
-          {useCompetitionView && ctx.competition && hasMatchStructure(ctx.competition.format) && (
-            <ScopeExtraToggles
+    <HubFilters ctx={ctx}>
+      <div className="p-6 space-y-6">
+        <div className="space-y-4">
+          <h1 className="text-2xl font-bold">Players</h1>
+          <div className="flex items-center gap-3 flex-wrap">
+            <GameTypeToggle filters={ctx.filters} />
+            <FilterBar
               basePath="/players"
-              competitionSlug={ctx.competition.slug}
-              showPool={showPool}
-              showFinals={showFinals}
-              showMercs={showMercs}
+              filters={ctx.filters}
+              centers={ctx.centers}
+              competitions={ctx.competitions}
+              extras={{
+                pool: sp.pool,
+                finals: sp.finals,
+                mercs: sp.mercs,
+              }}
             />
-          )}
+          </div>
+        </div>
 
-          <MvpModelNotice model={mvpModel} />
-          <Suspense key={contentKey + mvpModel?.version} fallback={<PlayersSkeleton />}>
-            <PlayersContent
-              options={options}
-              scopeFilter={toGameScopeFilter(ctx)}
-              mvpModel={mvpModel}
-            />
-          </Suspense>
-        </MinGamesProvider>
-      )}
-    </div>
+        {gameType === "lb" ? (
+          // One competition is a small sample, so no minimum, as for SM5.
+          <MinGamesProvider enabled={!specificCompetition}>
+            <Suspense key={contentKey} fallback={<PlayersSkeleton tables={1} />}>
+              <LbPlayersContent scopeFilter={toGameScopeFilter(ctx)} />
+            </Suspense>
+          </MinGamesProvider>
+        ) : (
+          <MinGamesProvider enabled={!useCompetitionView}>
+            {/* Rounds/finals/mercs are match-structure concepts; only a team competition has them. */}
+            {useCompetitionView && ctx.competition && hasMatchStructure(ctx.competition.format) && (
+              <ScopeExtraToggles
+                basePath="/players"
+                competitionSlug={ctx.competition.slug}
+                showPool={showPool}
+                showFinals={showFinals}
+                showMercs={showMercs}
+              />
+            )}
+
+            <MvpModelNotice model={mvpModel} />
+            <Suspense key={contentKey + mvpModel?.version} fallback={<PlayersSkeleton />}>
+              <PlayersContent
+                options={options}
+                scopeFilter={toGameScopeFilter(ctx)}
+                mvpModel={mvpModel}
+              />
+            </Suspense>
+          </MinGamesProvider>
+        )}
+      </div>
+    </HubFilters>
   );
 }

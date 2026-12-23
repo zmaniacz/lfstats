@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2015 Russell Lewis
 
-import Link from "next/link";
+import { PlayerLink } from "@/components/filters/ViewFiltersProvider";
 import type { CompetitionTeamRosterEntry, LbCompetitionPlayerStat } from "@lfstats/db";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -61,12 +61,9 @@ export function LbTeamRosterTable({
               <TableCell className="font-medium">
                 <div className="flex items-center gap-2">
                   {r.iplId ? (
-                    <Link
-                      href={`/players/${r.iplId.replace(/^#/, "")}?game=lb`}
-                      className="hover:underline"
-                    >
+                    <PlayerLink iplId={r.iplId} className="hover:underline">
                       {r.currentCallsign}
-                    </Link>
+                    </PlayerLink>
                   ) : (
                     r.currentCallsign
                   )}

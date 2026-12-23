@@ -6,10 +6,17 @@
 import { useRouter } from "next/navigation";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { ALL_VALUE, type FilterGameType, type Scope } from "@/lib/filter-cookies";
+import {
+  ALL_GAMES,
+  ALL_VALUE,
+  buildFilterUrl,
+  changeScope,
+  isScope,
+  type ViewFilters,
+} from "@/lib/filter-state";
 import { EntityCombobox } from "./EntityCombobox";
 import { centerGroups, competitionGroups } from "./entity-options";
-import { buildFilterUrl, writeFilterCookies } from "./filter-url";
+import { readFilterMemoryCookie } from "./filter-url";
 
 type Option = { slug: string; name: string; gameCount?: number };
 // A competition says which game it is for, so a mixed list (standings) can label Laserball ones;
@@ -25,101 +32,56 @@ export type FilterBarMode = "generic" | "competition-only" | "social-only" | "ce
 export function FilterBar({
   basePath,
   mode = "generic",
-  scope,
-  activeCenterSlug,
-  activeCompetitionSlug,
-  activeDateFrom = null,
-  activeDateTo = null,
+  filters,
   centers,
   competitions,
   extras,
-  gameType = "sm5",
   children,
 }: {
   basePath: string;
   mode?: FilterBarMode;
-  scope: Scope;
-  activeCenterSlug: string | null;
-  activeCompetitionSlug: string | null;
-  /** Date range (YYYY-MM-DD). Only rendered/applied for social/all scope. */
-  activeDateFrom?: string | null;
-  activeDateTo?: string | null;
+  /** The view being shown; its center or competition may be null on a page with nothing to show. */
+  filters: ViewFilters;
   centers: Option[];
   competitions: CompetitionOption[];
   /** Page-specific params (e.g. pool/finals/mercs) to carry across changes. */
   extras?: Record<string, string | null | undefined>;
-  /**
-   * Which game type's cookie set to persist filter choices into. Game types are
-   * displayed separately and keep independent filter state. Defaults to "sm5".
-   */
-  gameType?: FilterGameType;
   /** Page-specific controls rendered inline next to the selectors. */
   children?: React.ReactNode;
 }) {
   const router = useRouter();
+  const { scope } = filters;
 
-  function navigate(next: {
-    scope: Scope;
-    center: string | null;
-    competition: string | null;
-    dateFrom?: string | null;
-    dateTo?: string | null;
-  }) {
+  // Changing a filter only navigates. If the page is one the sidebar reopens, its
+  // <RememberFilters> records the view it lands on.
+  function navigate(next: ViewFilters) {
     router.push(buildFilterUrl(basePath, next, extras));
   }
 
   function handleScope(value: string) {
-    if (value !== "social" && value !== "competition" && value !== "all") return;
-    writeFilterCookies({ scope: value }, gameType);
-    navigate({
-      scope: value,
-      center: activeCenterSlug,
-      competition: activeCompetitionSlug,
-      dateFrom: activeDateFrom,
-      dateTo: activeDateTo,
-    });
+    if (!isScope(value)) return;
+    const next = changeScope(filters, value, readFilterMemoryCookie(), competitions, centers);
+    // A center's own page has no center filter to restore.
+    navigate(mode === "center-detail" ? { ...next, center: null } : next);
   }
 
   function handleCenter(value: string) {
-    const center = value === ALL_VALUE ? null : value;
-    writeFilterCookies({ scope, center }, gameType);
-    navigate({
-      scope,
-      center,
-      competition: activeCompetitionSlug,
-      dateFrom: activeDateFrom,
-      dateTo: activeDateTo,
-    });
+    navigate({ ...filters, center: value === ALL_VALUE ? null : value });
   }
 
   function handleCompetition(value: string) {
+    // The picker can list both game types (standings), so take it from the one picked.
+    const gameType = competitions.find((c) => c.slug === value)?.gameType ?? filters.gameType;
     const competition = value === ALL_VALUE ? null : value;
-    writeFilterCookies({ scope: "competition", competition }, gameType);
-    navigate({ scope: "competition", center: activeCenterSlug, competition });
+    navigate({ ...ALL_GAMES, gameType, scope: "competition", competition });
   }
 
   function handleDateFrom(e: React.ChangeEvent<HTMLInputElement>) {
-    const dateFrom = e.target.value || null;
-    writeFilterCookies({ scope, dateFrom }, gameType);
-    navigate({
-      scope,
-      center: activeCenterSlug,
-      competition: activeCompetitionSlug,
-      dateFrom,
-      dateTo: activeDateTo,
-    });
+    navigate({ ...filters, dateFrom: e.target.value || null });
   }
 
   function handleDateTo(e: React.ChangeEvent<HTMLInputElement>) {
-    const dateTo = e.target.value || null;
-    writeFilterCookies({ scope, dateTo }, gameType);
-    navigate({
-      scope,
-      center: activeCenterSlug,
-      competition: activeCompetitionSlug,
-      dateFrom: activeDateFrom,
-      dateTo,
-    });
+    navigate({ ...filters, dateTo: e.target.value || null });
   }
 
   const showScopeToggle = mode === "generic" || mode === "center-detail";
@@ -151,7 +113,7 @@ export function FilterBar({
           groups={centerGroups(centers, {
             all: allowAllOption ? { value: ALL_VALUE, label: "All Centers" } : null,
           })}
-          value={activeCenterSlug ?? (allowAllOption ? ALL_VALUE : null)}
+          value={filters.center ?? (allowAllOption ? ALL_VALUE : null)}
           onValueChange={handleCenter}
           placeholder="Search centers…"
           emptyText="No centers found"
@@ -167,7 +129,7 @@ export function FilterBar({
             // Only a list mixing both game types (standings) needs to say which is which.
             labelLaserball: mixedGameTypes,
           })}
-          value={activeCompetitionSlug ?? (allowAllOption ? ALL_VALUE : null)}
+          value={filters.competition ?? (allowAllOption ? ALL_VALUE : null)}
           onValueChange={handleCompetition}
           placeholder="Search competitions…"
           emptyText="No competitions found"
@@ -180,18 +142,18 @@ export function FilterBar({
         <div className="flex items-center gap-2">
           <Input
             type="date"
-            value={activeDateFrom ?? ""}
+            value={filters.dateFrom ?? ""}
             onChange={handleDateFrom}
-            max={activeDateTo ?? undefined}
+            max={filters.dateTo ?? undefined}
             className="w-36"
             aria-label="From date"
           />
           <span className="text-muted-foreground text-xs">to</span>
           <Input
             type="date"
-            value={activeDateTo ?? ""}
+            value={filters.dateTo ?? ""}
             onChange={handleDateTo}
-            min={activeDateFrom ?? undefined}
+            min={filters.dateFrom ?? undefined}
             className="w-36"
             aria-label="To date"
           />

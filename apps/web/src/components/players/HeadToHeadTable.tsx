@@ -5,7 +5,7 @@
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { PlayerLink, useViewFilters } from "@/components/filters/ViewFiltersProvider";
 import { ArrowUp, ArrowDown, ArrowUpDown, ChevronRight } from "lucide-react";
 import type { HeadToHeadRow } from "@lfstats/db";
 import {
@@ -22,9 +22,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { formatRatio, formatWinRate } from "@/lib/format";
 import { POSITIONS } from "@/lib/positions";
 import { headToHeadParams } from "@/lib/head-to-head";
-
-// Scope params forwarded to the games page so its list matches this table's scope.
-const SCOPE_PARAMS = ["scope", "center", "competition", "from", "to"];
+import { ALL_GAMES, buildFilterUrl } from "@/lib/filter-state";
 
 const PAGE_SIZE = 15;
 
@@ -122,7 +120,7 @@ export function HeadToHeadTable({
   rows: HeadToHeadRow[];
   playerIplId: string;
 }) {
-  const searchParams = useSearchParams();
+  const filters = useViewFilters() ?? ALL_GAMES;
   const [relationship, setRelationship] = useState<Relationship>("opponent");
   const [mainPositions, setMainPositions] = useState<string[]>(ALL_POSITIONS);
   const [targetPositions, setTargetPositions] = useState<string[]>(ALL_POSITIONS);
@@ -211,20 +209,13 @@ export function HeadToHeadTable({
 
   // Query string for "See games" links: the current scope plus this table's filters.
   const gamesQuery = useMemo(() => {
-    const params = new URLSearchParams();
-    for (const key of SCOPE_PARAMS) {
-      const value = searchParams.get(key);
-      if (value) params.set(key, value);
-    }
     const h2h = headToHeadParams({
       relationship,
       mainPositions: mainPositions.map(Number).sort((a, b) => a - b),
       targetPositions: targetPositions.map(Number).sort((a, b) => a - b),
     });
-    for (const [key, value] of Object.entries(h2h)) params.set(key, value);
-    const qs = params.toString();
-    return qs ? `?${qs}` : "";
-  }, [searchParams, relationship, mainPositions, targetPositions]);
+    return buildFilterUrl("", filters, h2h);
+  }, [filters, relationship, mainPositions, targetPositions]);
 
   const totalPages = Math.ceil(sorted.length / PAGE_SIZE);
   const pageRows = sorted.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -352,12 +343,9 @@ export function HeadToHeadTable({
           {pageRows.map((row) => (
             <TableRow key={row.targetPlayerId}>
               <TableCell>
-                <Link
-                  href={`/players/${row.targetIplId.replace(/^#/, "")}`}
-                  className="hover:underline font-medium"
-                >
+                <PlayerLink iplId={row.targetIplId} className="hover:underline font-medium">
                   {row.targetCallsign}
-                </Link>
+                </PlayerLink>
               </TableCell>
               <TableCell className="tabular-nums">{row.shotsHit}</TableCell>
               <TableCell className="tabular-nums">{row.shotsHitBy}</TableCell>

@@ -19,7 +19,7 @@ import { formatPct, formatScore } from "@/lib/format";
 import { getPosition } from "@/lib/positions";
 import type { PdfGameTeam } from "@lfstats/db";
 import { CardsIcon } from "@phosphor-icons/react";
-import Link from "next/link";
+import { PlayerLink } from "@/components/filters/ViewFiltersProvider";
 
 /**
  * Scoreboard for one side of a PDF-era game. Mirrors TeamStatsTable, minus everything
@@ -60,12 +60,9 @@ export function PdfTeamStatsTable({ team }: { team: PdfGameTeam }) {
             return (
               <TableRow key={player.id}>
                 <TableCell className="flex font-medium items-center gap-1.5">
-                  <Link
-                    href={`/players/${encodeURIComponent(player.iplId.replace(/^#/, ""))}`}
-                    className="hover:underline truncate"
-                  >
+                  <PlayerLink iplId={player.iplId} className="hover:underline truncate">
                     {player.callsign}
-                  </Link>
+                  </PlayerLink>
                   {player.isSub && (
                     <Badge variant="outline" className="text-xs px-1 py-0">
                       SUB

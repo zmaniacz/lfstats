@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { formatScore, formatMsDuration, formatMs, formatMsPrecise } from "@/lib/format";
-import Link from "next/link";
+import { PlayerLink } from "@/components/filters/ViewFiltersProvider";
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import type { StatFormat } from "./StatLeaderboardCard";
@@ -82,7 +82,6 @@ export function DualStatLeaderboardCard({
   rows,
   format1,
   format2,
-  gameType = "sm5",
 }: {
   title: string;
   col1Label: string;
@@ -90,8 +89,6 @@ export function DualStatLeaderboardCard({
   rows: Row[];
   format1: StatFormat;
   format2: StatFormat;
-  /** Laserball rows link to the player's Laserball view. */
-  gameType?: "sm5" | "lb";
 }) {
   const [sort, setSort] = useState<{ col: SortCol; dir: SortDir }>({ col: "value1", dir: "desc" });
   const [page, setPage] = useState(1);
@@ -135,16 +132,12 @@ export function DualStatLeaderboardCard({
           </TableHeader>
           <TableBody>
             {pageRows.map((r) => {
-              const iplIdForUrl = r.iplId.startsWith("#") ? r.iplId.slice(1) : r.iplId;
               return (
                 <TableRow key={r.playerId}>
                   <TableCell className="font-medium">
-                    <Link
-                      href={`/players/${iplIdForUrl}${gameType === "lb" ? "?game=lb" : ""}`}
-                      className="hover:underline"
-                    >
+                    <PlayerLink iplId={r.iplId} className="hover:underline">
                       {r.callsign}
-                    </Link>
+                    </PlayerLink>
                   </TableCell>
                   <TableCell className="tabular-nums text-right">
                     {applyFormat(r.value1, format1)}

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2015 Russell Lewis
 
-import Link from "next/link";
+import { PlayerLink } from "@/components/filters/ViewFiltersProvider";
 import { Fragment } from "react";
 import type { RankingRow } from "@lfstats/db";
 import {
@@ -77,12 +77,9 @@ export function RankingsTable({
                 </TableCell>
                 <TableCell className="font-medium">
                   {/* The route segment carries the id without its leading '#'. */}
-                  <Link
-                    href={`/players/${row.iplId.replace(/^#/, "")}`}
-                    className="hover:underline"
-                  >
+                  <PlayerLink iplId={row.iplId} className="hover:underline">
                     {row.callsign}
-                  </Link>
+                  </PlayerLink>
                 </TableCell>
                 <TableCell className="text-right font-mono">{row.rating.toFixed(3)}</TableCell>
                 <TableCell className="text-right tabular-nums">{row.gamesPlayed}</TableCell>

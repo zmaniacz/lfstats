@@ -4,7 +4,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import Link from "next/link";
+import { PlayerLink } from "@/components/filters/ViewFiltersProvider";
 import { ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react";
 import type { PlayerMedicHitsItem } from "@lfstats/db";
 import { useMinGames } from "@/components/players/MinGamesContext";
@@ -198,13 +198,12 @@ export function MedicHitsLeaderboardTable({ players }: { players: PlayerMedicHit
           </TableHeader>
           <TableBody>
             {pageRows.map((p) => {
-              const iplIdForUrl = p.iplId.startsWith("#") ? p.iplId.slice(1) : p.iplId;
               return (
                 <TableRow key={p.iplId} className="group">
                   <TableCell className={STICKY_CALLSIGN_COL}>
-                    <Link href={`/players/${iplIdForUrl}`} className="hover:underline font-medium">
+                    <PlayerLink iplId={p.iplId} className="hover:underline font-medium">
                       {p.callsign}
-                    </Link>
+                    </PlayerLink>
                   </TableCell>
                   <TableCell className="tabular-nums">{formatScore(p.totalMedicHits)}</TableCell>
                   <TableCell className="tabular-nums">{formatHitDiff(p.avgMedicHits)}</TableCell>

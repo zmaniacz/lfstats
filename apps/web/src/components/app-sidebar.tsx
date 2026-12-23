@@ -70,8 +70,8 @@ const competitionNavItems = [
   },
 ];
 
-// "Browse" pages work across social / competition / all scopes and remember the
-// last context via cookies, so their links are bare (no query string).
+// "Browse" pages work across social / competition / all scopes. Their links are bare (no query
+// string), which reopens the last view from the filter memory.
 const browseNavItems = [
   {
     title: "Games",

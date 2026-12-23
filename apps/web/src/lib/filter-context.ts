@@ -1,197 +1,193 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2015 Russell Lewis
 
+import { cache } from "react";
 import { cookies } from "next/headers";
+import { notFound } from "next/navigation";
 import {
   getCenterList,
   getCompetitiveCompetitions,
+  getGameFilterContext,
   type CenterListItem,
   type CompetitiveCompetitionSummary,
   type GameScopeFilter,
 } from "@lfstats/db";
 import {
-  filterCookieNames,
-  isScope,
-  GAME_TYPE_COOKIE,
+  ALL_GAMES,
+  FILTER_MEMORY_COOKIE,
+  parseFilterMemory,
+  resolveFilters,
   type FilterGameType,
-  type Scope,
-} from "./filter-cookies";
-
-/** Raw filter params a generic page may receive. */
-export type FilterSearchParams = {
-  scope?: string;
-  center?: string;
-  competition?: string;
-  from?: string;
-  to?: string;
-};
+  type FilterMemory,
+  type FilterMemoryPatch,
+  type FilterSearchParams,
+  type ViewFilters,
+} from "./filter-state";
 
 /** Resolved filter state plus the option lists the FilterBar needs to render. */
 export type FilterContext = {
-  scope: Scope;
-  /** Selected center, or null for "all centers" (social/all scope). */
+  /** The view as slugs: what URLs, links and the FilterBar use. */
+  filters: ViewFilters;
+  /** Selected center, or null for "all centers". */
   center: CenterListItem | null;
   /** Selected competition, or null for "all competitions". */
   competition: CompetitiveCompetitionSummary | null;
-  /** Date range (YYYY-MM-DD), or null. Only meaningful for social/all scope. */
-  dateFrom: string | null;
-  dateTo: string | null;
   centers: CenterListItem[];
+  /** The competitions this page can pick from. */
   competitions: CompetitiveCompetitionSummary[];
+  /** For <RememberFilters>, on hub pages only. */
+  remember: FilterMemoryPatch;
+  fromMemory: boolean;
 };
 
 export type ResolveFilterContextOptions = {
-  /** Scope used when no param/cookie applies. Defaults to "all". */
-  defaultScope?: Scope;
-  /** Restrict the page to a subset of scopes (e.g. competition-only pages). */
-  allowedScopes?: Scope[];
-  /** Game type whose competitions populate the competition filter. Defaults to "sm5". */
-  gameType?: "sm5" | "lb";
   /**
-   * Overrides which competitions the filter lists. The standings page passes "all": a
-   * competition is one game type or the other, so it picks from both and lets the selected
-   * competition decide what to render. Cookies still follow `gameType`.
+   * "hub": a page the sidebar opens; a bare URL reopens the last view.
+   * "detail": a player, center, … page; a bare URL shows every game.
    */
-  competitionGameType?: "sm5" | "lb" | "all";
+  page: "hub" | "detail";
+  /** Fixes the game type on a page that shows only one. */
+  gameType?: FilterGameType;
+  /**
+   * The page always shows one specific competition. Without a `gameType` it picks from both
+   * game types, and the selected competition decides which one the page is (standings).
+   */
+  competitionOnly?: boolean;
 };
 
-const ALL = "all";
+/** The remembered last hub view. */
+export async function readFilterMemory(): Promise<FilterMemory> {
+  const cookieStore = await cookies();
+  return parseFilterMemory(cookieStore.get(FILTER_MEMORY_COOKIE)?.value);
+}
+
+const getAllCompetitions = cache(() => getCompetitiveCompetitions("all"));
 
 /**
- * Resolves the scope + center + competition for a generic page.
- *
- * Each dimension follows: explicit URL param > remembered cookie > default.
- * Invalid slugs fall through to the next source. Generalizes the older
- * resolveActiveCompetition() helper to the full scope model.
+ * Resolves what a page shows from its URL (and, for a bare hub URL, the memory). 404s when the
+ * URL names a center, competition, scope, game type or date that doesn't exist.
  */
 export async function resolveFilterContext(
   searchParams: FilterSearchParams,
-  options: ResolveFilterContextOptions = {},
+  options: ResolveFilterContextOptions,
 ): Promise<FilterContext> {
-  const { allowedScopes, gameType = "sm5" } = options;
-
-  // Laserball is displayed fully separately: it keeps its own filter cookies
-  // (so an SM5 center selection can't hide Laserball games) and defaults to
-  // "social", where almost all Laserball games are.
-  const cookieNames = filterCookieNames(gameType);
-  const defaultScope: Scope = options.defaultScope ?? (gameType === "lb" ? "social" : "all");
-
-  const [centers, competitions, cookieStore] = await Promise.all([
+  const [centers, allCompetitions, memory] = await Promise.all([
     getCenterList(),
-    getCompetitiveCompetitions(options.competitionGameType ?? gameType),
-    cookies(),
+    getAllCompetitions(),
+    options.page === "hub" ? readFilterMemory() : null,
   ]);
 
-  const isAllowed = (s: Scope) => !allowedScopes || allowedScopes.includes(s);
+  const resolved = resolveFilters({
+    searchParams,
+    memory,
+    gameType: options.gameType,
+    competitionOnly: options.competitionOnly,
+    centers,
+    competitions: allCompetitions,
+  });
+  if (!resolved) notFound();
 
-  // --- scope ---
-  const scopeCookie = cookieStore.get(cookieNames.scope)?.value;
-  let scope: Scope = defaultScope;
-  if (isScope(searchParams.scope) && isAllowed(searchParams.scope)) {
-    scope = searchParams.scope;
-  } else if (isScope(scopeCookie) && isAllowed(scopeCookie)) {
-    scope = scopeCookie;
-  }
-  if (!isAllowed(scope)) {
-    scope = allowedScopes?.[0] ?? defaultScope;
-  }
-
-  // Pick the first source that has an opinion (undefined = unspecified at that
-  // source; null = explicitly "all"). Keeps an explicit "all" from being
-  // clobbered by the default — important since ?? treats null as nullish.
-  const pick = <T>(sources: (T | null | undefined)[], fallback: T | null): T | null => {
-    for (const s of sources) {
-      if (s !== undefined) return s;
-    }
-    return fallback;
+  const { filters } = resolved;
+  const listedGameType = options.competitionOnly ? options.gameType : filters.gameType;
+  return {
+    ...resolved,
+    center: centers.find((c) => c.slug === filters.center) ?? null,
+    competition: allCompetitions.find((c) => c.slug === filters.competition) ?? null,
+    centers,
+    competitions: allCompetitions.filter((c) => !listedGameType || c.gameType === listedGameType),
   };
-
-  // --- center (slug param/cookie; null = all centers) ---
-  const centerCookie = cookieStore.get(cookieNames.center)?.value;
-  const resolveCenter = (slug: string | undefined): CenterListItem | null | undefined => {
-    if (!slug) return undefined; // not specified at this source
-    if (slug === ALL) return null; // explicitly "all centers"
-    return centers.find((c) => c.slug === slug) ?? undefined;
-  };
-  let center = pick<CenterListItem>(
-    [resolveCenter(searchParams.center), resolveCenter(centerCookie)],
-    null,
-  );
-
-  // --- competition (slug param/cookie; null = all competitions) ---
-  const competitionCookie = cookieStore.get(cookieNames.competition)?.value;
-  const resolveCompetition = (
-    slug: string | undefined,
-  ): CompetitiveCompetitionSummary | null | undefined => {
-    if (!slug) return undefined;
-    if (slug === ALL) return null;
-    return competitions.find((c) => c.slug === slug) ?? undefined;
-  };
-  // Default to the most recent competition when nothing is remembered, so
-  // competition-scope pages open on a real event rather than "all".
-  let competition = pick<CompetitiveCompetitionSummary>(
-    [resolveCompetition(searchParams.competition), resolveCompetition(competitionCookie)],
-    competitions[0] ?? null,
-  );
-
-  // --- date range (YYYY-MM-DD param/cookie; null = no bound; social/all scope only) ---
-  const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-  const dateFromCookie = cookieStore.get(cookieNames.dateFrom)?.value;
-  const dateToCookie = cookieStore.get(cookieNames.dateTo)?.value;
-  const resolveDate = (raw: string | undefined): string | null | undefined => {
-    if (!raw) return undefined; // not specified at this source
-    if (raw === ALL) return null; // explicitly cleared
-    return DATE_RE.test(raw) ? raw : undefined; // invalid falls through
-  };
-  let dateFrom = pick<string>([resolveDate(searchParams.from), resolveDate(dateFromCookie)], null);
-  let dateTo = pick<string>([resolveDate(searchParams.to), resolveDate(dateToCookie)], null);
-
-  // Normalize: clear the dimension(s) that don't apply to the resolved scope.
-  if (scope === "social") competition = null;
-  if (scope === "competition") center = null;
-  if (scope === "all") competition = null;
-  if (scope === "competition") {
-    dateFrom = null;
-    dateTo = null;
-  }
-
-  return { scope, center, competition, dateFrom, dateTo, centers, competitions };
 }
 
 /**
- * Resolves the active game type for a page.
- * Resolution order: URL param > lastGameType cookie > "sm5".
+ * The center a nightly page opens on: the URL's, else (for a bare URL) the last one looked at,
+ * else the one that played most recently. The page itself reports an unknown center.
  */
-export async function resolveGameType(searchParam: string | undefined): Promise<FilterGameType> {
-  if (searchParam === "lb") return "lb";
-  const cookieStore = await cookies();
-  return cookieStore.get(GAME_TYPE_COOKIE)?.value === "lb" ? "lb" : "sm5";
+export async function resolveNightlyCenter(
+  searchParams: { center?: string; date?: string },
+  gameType: FilterGameType,
+  getMostRecentCenterSlug: () => Promise<string | null>,
+): Promise<
+  Pick<FilterContext, "filters" | "remember" | "fromMemory" | "centers"> & {
+    centerSlug: string | null;
+  }
+> {
+  const [centers, memory] = await Promise.all([getCenterList(), readFilterMemory()]);
+  const isBare = !searchParams.center && !searchParams.date;
+  const remembered = isBare
+    ? centers.find((c) => c.slug === memory[gameType].lastCenter)?.slug
+    : undefined;
+  const chosen = searchParams.center || remembered;
+  const centerSlug = chosen ?? (await getMostRecentCenterSlug());
+  const exists = (slug: string | null) => centers.some((c) => c.slug === slug);
+  return {
+    centers,
+    centerSlug,
+    filters: {
+      ...ALL_GAMES,
+      gameType,
+      scope: "social",
+      center: exists(centerSlug) ? centerSlug : null,
+    },
+    remember: {
+      gameType,
+      scope: "social",
+      // Neither a default nor a center that doesn't exist is worth remembering.
+      center: chosen && exists(chosen) ? chosen : undefined,
+    },
+    fromMemory: remembered !== undefined,
+  };
 }
 
 /** Adapts a resolved FilterContext into the db-layer GameScopeFilter. */
 export function toGameScopeFilter(ctx: FilterContext): GameScopeFilter {
-  switch (ctx.scope) {
-    case "social":
-      return {
-        scope: "social",
-        ...(ctx.center && { centerId: ctx.center.id }),
-        ...(ctx.dateFrom && { dateFrom: ctx.dateFrom }),
-        ...(ctx.dateTo && { dateTo: ctx.dateTo }),
-      };
-    case "competition":
-      return ctx.competition
-        ? {
-            scope: "competition",
-            competitionId: ctx.competition.id,
-            format: ctx.competition.format,
-          }
-        : { scope: "competition" };
-    case "all":
-      return {
-        scope: "all",
-        ...(ctx.center && { centerId: ctx.center.id }),
-        ...(ctx.dateFrom && { dateFrom: ctx.dateFrom }),
-        ...(ctx.dateTo && { dateTo: ctx.dateTo }),
-      };
+  const { scope, dateFrom, dateTo } = ctx.filters;
+  if (scope === "competition") {
+    return ctx.competition
+      ? {
+          scope,
+          competitionId: ctx.competition.id,
+          format: ctx.competition.format,
+        }
+      : { scope };
   }
+  return {
+    scope,
+    ...(ctx.center && { centerId: ctx.center.id }),
+    ...(dateFrom && { dateFrom }),
+    ...(dateTo && { dateTo }),
+  };
+}
+
+/** Identifies a view, for Suspense keys. */
+export function filterKey(filters: ViewFilters): string {
+  return JSON.stringify(filters);
+}
+
+/**
+ * The context a competition gives its pages' links. One with no public pages (preshow, or not
+ * competitive) can't be linked to, so its links fall back to every competition.
+ */
+export async function competitionViewFilters(
+  competitionSlug: string,
+  gameType: FilterGameType,
+): Promise<ViewFilters> {
+  const competitions = await getAllCompetitions();
+  const listed = competitions.some((c) => c.slug === competitionSlug && c.gameType === gameType);
+  return {
+    ...ALL_GAMES,
+    gameType,
+    scope: "competition",
+    competition: listed ? competitionSlug : null,
+  };
+}
+
+/** The context a game gives its page's links: its competition, or its center's social games. */
+export async function gameViewFilters(
+  gameId: string,
+  gameType: FilterGameType,
+): Promise<ViewFilters> {
+  const context = await getGameFilterContext(gameId);
+  if (!context) return { ...ALL_GAMES, gameType };
+  if (context.competitionSlug) return competitionViewFilters(context.competitionSlug, gameType);
+  return { ...ALL_GAMES, gameType, scope: "social", center: context.centerSlug };
 }

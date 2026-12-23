@@ -8,69 +8,52 @@ import { GameTypeToggle } from "@/components/filters/GameTypeToggle";
 import { GamesContent } from "@/components/games/GamesContent";
 import { GamesTableSkeleton } from "@/components/games/GamesTableSkeleton";
 import { LaserballGamesContent } from "@/components/laserball/LaserballGamesContent";
-import { resolveFilterContext, resolveGameType } from "@/lib/filter-context";
+import { filterKey, resolveFilterContext } from "@/lib/filter-context";
+import type { FilterSearchParams } from "@/lib/filter-state";
+import { HubFilters } from "@/components/filters/HubFilters";
 
 export const metadata: Metadata = { title: "Games" };
 
 export default async function GamesPage({
   searchParams,
 }: {
-  searchParams: Promise<{
-    scope?: string;
-    center?: string;
-    competition?: string;
-    from?: string;
-    to?: string;
-    game?: string;
-  }>;
+  searchParams: Promise<FilterSearchParams>;
 }) {
   const sp = await searchParams;
-  const gameType = await resolveGameType(sp.game);
-
-  const ctx = await resolveFilterContext(sp, { gameType });
+  const ctx = await resolveFilterContext(sp, { page: "hub" });
+  const { gameType, scope } = ctx.filters;
 
   // Specific competition selected → use the match-aware competition games view. Laserball
   // decides this itself (LaserballGamesContent shows the competition's matches).
   const useCompetitionView =
-    gameType === "sm5" && ctx.scope === "competition" && ctx.competition !== null;
+    gameType === "sm5" && scope === "competition" && ctx.competition !== null;
 
-  const contentKey = [
-    gameType,
-    ctx.scope,
-    ctx.center?.slug ?? null,
-    ctx.competition?.slug ?? null,
-    ctx.dateFrom,
-    ctx.dateTo,
-  ].join("|");
+  const contentKey = filterKey(ctx.filters);
 
   return (
-    <div className="p-6 space-y-4">
-      <div className="space-y-4">
-        <h1 className="text-2xl font-bold">Games</h1>
-        <div className="flex items-center gap-3 flex-wrap">
-          <GameTypeToggle active={gameType} />
-          <FilterBar
-            basePath="/games"
-            gameType={gameType}
-            scope={ctx.scope}
-            activeCenterSlug={ctx.center?.slug ?? null}
-            activeCompetitionSlug={ctx.competition?.slug ?? null}
-            activeDateFrom={ctx.dateFrom}
-            activeDateTo={ctx.dateTo}
-            centers={ctx.centers}
-            competitions={ctx.competitions}
-            extras={{ game: gameType === "lb" ? "lb" : null }}
-          />
+    <HubFilters ctx={ctx}>
+      <div className="p-6 space-y-4">
+        <div className="space-y-4">
+          <h1 className="text-2xl font-bold">Games</h1>
+          <div className="flex items-center gap-3 flex-wrap">
+            <GameTypeToggle filters={ctx.filters} />
+            <FilterBar
+              basePath="/games"
+              filters={ctx.filters}
+              centers={ctx.centers}
+              competitions={ctx.competitions}
+            />
+          </div>
         </div>
-      </div>
 
-      <Suspense key={contentKey} fallback={<GamesTableSkeleton />}>
-        {gameType === "lb" ? (
-          <LaserballGamesContent ctx={ctx} />
-        ) : (
-          <GamesContent ctx={ctx} useCompetitionView={useCompetitionView} />
-        )}
-      </Suspense>
-    </div>
+        <Suspense key={contentKey} fallback={<GamesTableSkeleton />}>
+          {gameType === "lb" ? (
+            <LaserballGamesContent ctx={ctx} />
+          ) : (
+            <GamesContent ctx={ctx} useCompetitionView={useCompetitionView} />
+          )}
+        </Suspense>
+      </div>
+    </HubFilters>
   );
 }

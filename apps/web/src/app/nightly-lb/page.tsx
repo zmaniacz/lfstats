@@ -5,19 +5,11 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { DateFilter } from "@/components/nightly/DateFilter";
 import { FilterBar } from "@/components/filters/FilterBar";
-import { ResetFilterCookies } from "@/components/filters/ResetFilterCookies";
+import { HubFilters } from "@/components/filters/HubFilters";
 import { NightlyLbContent } from "@/components/laserball/NightlyLbContent";
 import { NightlySkeleton } from "@/components/nightly/NightlySkeleton";
-import {
-  getCenterBySlug,
-  getCenterList,
-  getLbGameDatesForCenter,
-  getMostRecentLbCenterSlug,
-} from "@lfstats/db";
-import { filterCookieNames } from "@/lib/filter-cookies";
-import { cookies } from "next/headers";
-
-const { center: CENTER_COOKIE } = filterCookieNames("lb");
+import { getCenterBySlug, getLbGameDatesForCenter, getMostRecentLbCenterSlug } from "@lfstats/db";
+import { resolveNightlyCenter } from "@/lib/filter-context";
 
 export const metadata: Metadata = { title: "Nightly Laserball" };
 
@@ -32,59 +24,48 @@ export default async function NightlyLbPage({
   // eslint-disable-next-line react/purity
   const today = new Date().toISOString().split("T")[0];
 
-  const [centers, cookieStore] = await Promise.all([getCenterList(), cookies()]);
+  const { centers, centerSlug, ...hub } = await resolveNightlyCenter(
+    { center: centerSlugParam, date },
+    "lb",
+    getMostRecentLbCenterSlug,
+  );
 
-  // Resolve center: explicit param > lb center cookie > most recent lb center.
-  const cookieCenter = cookieStore.get(CENTER_COOKIE)?.value;
-  let centerSlug = centerSlugParam;
-  if (!centerSlug && cookieCenter && cookieCenter !== "all") {
-    if (centers.some((c) => c.slug === cookieCenter)) centerSlug = cookieCenter;
-  }
-  if (!centerSlug) {
-    centerSlug = (await getMostRecentLbCenterSlug()) ?? undefined;
-  }
-
-  const filterBar = (activeCenterSlug: string | null) => (
+  const filterBar = (
     <FilterBar
       basePath="/nightly-lb"
       mode="social-only"
-      scope="social"
-      activeCenterSlug={activeCenterSlug}
-      activeCompetitionSlug={null}
+      filters={hub.filters}
       centers={centers}
       competitions={[]}
-      gameType="lb"
     />
   );
 
   if (!centerSlug) {
     return (
-      <>
-        <ResetFilterCookies scope="social" gameType="lb" />
+      <HubFilters ctx={hub}>
         <div className="p-6 space-y-6">
           <div className="flex flex-col gap-3">
             <h1 className="text-2xl font-bold">Nightly Laserball</h1>
-            <div className="flex items-center gap-2">{filterBar(null)}</div>
+            <div className="flex items-center gap-2">{filterBar}</div>
           </div>
           <p className="text-muted-foreground">No game data available.</p>
         </div>
-      </>
+      </HubFilters>
     );
   }
 
   const center = await getCenterBySlug(centerSlug);
   if (!center) {
     return (
-      <>
-        <ResetFilterCookies scope="social" gameType="lb" />
+      <HubFilters ctx={hub}>
         <div className="p-6 space-y-6">
           <div className="flex flex-col gap-3">
             <h1 className="text-2xl font-bold">Nightly Laserball</h1>
-            <div className="flex items-center gap-2">{filterBar(null)}</div>
+            <div className="flex items-center gap-2">{filterBar}</div>
           </div>
           <p className="text-muted-foreground">Center not found.</p>
         </div>
-      </>
+      </HubFilters>
     );
   }
 
@@ -93,8 +74,7 @@ export default async function NightlyLbPage({
   const contentKey = [centerSlug, selectedDate].join("|");
 
   return (
-    <>
-      <ResetFilterCookies scope="social" gameType="lb" />
+    <HubFilters ctx={hub}>
       <div className="p-6 space-y-6">
         <div className="flex flex-col gap-3">
           <h1 className="text-2xl font-bold">Nightly Laserball</h1>
@@ -102,14 +82,16 @@ export default async function NightlyLbPage({
             <FilterBar
               basePath="/nightly-lb"
               mode="social-only"
-              scope="social"
-              activeCenterSlug={centerSlug}
-              activeCompetitionSlug={null}
+              filters={hub.filters}
               centers={centers}
               competitions={[]}
-              gameType="lb"
             >
-              <DateFilter selected={selectedDate} gameDates={gameDates} basePath="/nightly-lb" />
+              <DateFilter
+                selected={selectedDate}
+                gameDates={gameDates}
+                centerSlug={centerSlug}
+                basePath="/nightly-lb"
+              />
             </FilterBar>
           </div>
         </div>
@@ -118,6 +100,6 @@ export default async function NightlyLbPage({
           <NightlyLbContent centerId={center.id} selectedDate={selectedDate} />
         </Suspense>
       </div>
-    </>
+    </HubFilters>
   );
 }

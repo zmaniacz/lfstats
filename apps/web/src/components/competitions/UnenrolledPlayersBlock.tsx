@@ -4,7 +4,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import { PlayerLink } from "@/components/filters/ViewFiltersProvider";
 import { ChevronDown, ChevronRight, TriangleAlert } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Card, CardContent } from "@/components/ui/card";
@@ -104,12 +104,9 @@ export function UnenrolledPlayersBlock({
                   <TableRow key={p.playerId}>
                     <TableCell className="font-medium">
                       {p.iplId ? (
-                        <Link
-                          href={`/players/${p.iplId.replace("#", "")}`}
-                          className="hover:underline"
-                        >
+                        <PlayerLink iplId={p.iplId} className="hover:underline">
                           {p.callsign}
-                        </Link>
+                        </PlayerLink>
                       ) : (
                         p.callsign
                       )}

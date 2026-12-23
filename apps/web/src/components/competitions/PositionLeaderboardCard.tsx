@@ -15,6 +15,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { formatMVP, formatScore } from "@/lib/format";
 import Link from "next/link";
+import { PlayerLink } from "@/components/filters/ViewFiltersProvider";
 import { useMemo, useState } from "react";
 import type { CompetitionPositionScorecard } from "@lfstats/db";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
@@ -103,13 +104,12 @@ export function PositionLeaderboardCard({
           </TableHeader>
           <TableBody>
             {pageRows.map((s) => {
-              const iplIdForUrl = s.iplId.startsWith("#") ? s.iplId.slice(1) : s.iplId;
               return (
                 <TableRow key={s.scorecardId}>
                   <TableCell className="font-medium">
-                    <Link href={`/players/${iplIdForUrl}`} className="hover:underline">
+                    <PlayerLink iplId={s.iplId} className="hover:underline">
                       {s.callsign}
-                    </Link>
+                    </PlayerLink>
                   </TableCell>
                   <TableCell className="tabular-nums text-right">
                     <Link href={`/games/${s.gameSlug}`} className="hover:underline">

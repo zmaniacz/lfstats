@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2015 Russell Lewis
 
+import { ViewFiltersProvider } from "@/components/filters/ViewFiltersProvider";
+import { gameViewFilters } from "@/lib/filter-context";
 import type { Metadata } from "next";
 import { cache } from "react";
 import { auth } from "@/auth";
@@ -191,264 +193,268 @@ export default async function LaserballGameDetailPage({
 
   const showVideosTab = videos.length > 0 || canManage;
 
+  const linkFilters = await gameViewFilters(game.id, "lb");
+
   return (
-    <div className="p-6 space-y-8">
-      <div className="space-y-2">
-        {competitionMatch && (
-          <Link
-            href={`/standings?scope=competition&competition=${competitionMatch.competitionSlug}`}
-            className="text-sm text-muted-foreground hover:underline"
-          >
-            {competitionMatch.competitionName} · {competitionMatch.roundName} · Match{" "}
-            {competitionMatch.matchNumber} · {competitionMatch.team1Name ?? "TBD"} vs{" "}
-            {competitionMatch.team2Name ?? "TBD"}
-          </Link>
-        )}
-        <div className="flex items-center gap-3">
-          <h1 className="text-2xl font-bold">
-            {matchDetail
-              ? formatMatchName(matchDetail.halves[0]!.gameStartTime)
-              : formatGameName(game.description, game.startTime)}
-          </h1>
-          {/* In a match this favorites the half whose page was loaded. */}
-          {session?.user && (
-            <FavoriteButton
+    <ViewFiltersProvider filters={linkFilters}>
+      <div className="p-6 space-y-8">
+        <div className="space-y-2">
+          {competitionMatch && (
+            <Link
+              href={`/standings?scope=competition&competition=${competitionMatch.competitionSlug}`}
+              className="text-sm text-muted-foreground hover:underline"
+            >
+              {competitionMatch.competitionName} · {competitionMatch.roundName} · Match{" "}
+              {competitionMatch.matchNumber} · {competitionMatch.team1Name ?? "TBD"} vs{" "}
+              {competitionMatch.team2Name ?? "TBD"}
+            </Link>
+          )}
+          <div className="flex items-center gap-3">
+            <h1 className="text-2xl font-bold">
+              {matchDetail
+                ? formatMatchName(matchDetail.halves[0]!.gameStartTime)
+                : formatGameName(game.description, game.startTime)}
+            </h1>
+            {/* In a match this favorites the half whose page was loaded. */}
+            {session?.user && (
+              <FavoriteButton
+                gameId={game.id}
+                isFavorited={favorited}
+                addAction={addLbFavoriteAction}
+                removeAction={removeLbFavoriteAction}
+              />
+            )}
+          </div>
+          {matchDetail ? (
+            <div className="flex items-center gap-4 text-sm text-muted-foreground flex-wrap">
+              <span>{game.centerName}</span>
+              {matchDetail.halves.map((h) => {
+                const caveat = haltCaveat(h.gameOutcome, h.gameExcluded);
+                return (
+                  <span key={h.gameId} className="flex items-center gap-1.5">
+                    {h.half > 2 ? (
+                      <Badge variant="outline" className="text-xs px-1 py-0">
+                        {halfLabel(h.half)}
+                      </Badge>
+                    ) : (
+                      `${halfLabel(h.half)}:`
+                    )}{" "}
+                    {formatDateTime(h.gameStartTime)}
+                    {caveat && (
+                      <Badge variant="destructive" className="text-xs px-1 py-0">
+                        {caveat}
+                      </Badge>
+                    )}
+                  </span>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="text-muted-foreground text-sm">
+              {game.centerName} · {formatDateTime(game.startTime)} · {formatMs(game.actualDuration)}
+            </p>
+          )}
+          <p className="flex items-center gap-4 text-sm text-muted-foreground flex-wrap">
+            {(matchDetail
+              ? matchDetail.halves.map((h) => ({
+                  key: h.gameId,
+                  label: halfLabel(h.half),
+                  tdfFilename: h.tdfFilename,
+                }))
+              : [{ key: game.id, label: null, tdfFilename: game.tdfFilename }]
+            ).map(({ key, label, tdfFilename }) => (
+              <span key={key}>
+                {label && `${label}: `}
+                <a
+                  href={getTdfArchiveUrl(tdfFilename)}
+                  className="hover:underline"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {tdfFilename}
+                </a>
+              </span>
+            ))}
+          </p>
+          <div className="flex items-center gap-2 flex-wrap">
+            {game.outcome === "aborted" && <Badge variant="destructive">Aborted</Badge>}
+            {game.outcome === "replay" && <Badge variant="destructive">Replay</Badge>}
+            {game.exclude && <Badge variant="destructive">Excluded from Stats</Badge>}
+          </div>
+          {canManage && <EditModeToggle editMode={editMode} />}
+          {canEdit && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <DeleteGameButton gameId={game.id} />
+              <ExcludeToggleButton
+                gameId={game.id}
+                excluded={game.exclude}
+                action={toggleExcludeAction}
+              />
+              <MarkReplayButton
+                gameId={game.id}
+                isReplay={game.outcome === "replay"}
+                action={markLbGameAsReplayAction}
+              />
+              <MarkAbortedButton
+                gameId={game.id}
+                isAborted={game.outcome === "aborted"}
+                action={markLbGameAsAbortedAction}
+              />
+            </div>
+          )}
+          {canEdit && (
+            <LbGameCompetitionManager
               gameId={game.id}
-              isFavorited={favorited}
-              addAction={addLbFavoriteAction}
-              removeAction={removeLbFavoriteAction}
+              competition={gameCompetition}
+              availableCompetitions={availableCompetitions}
+              assignment={competitionMatch}
+              openMatches={openMatches}
+              gameTeams={teams.map((t) => ({
+                id: t.id,
+                name: t.name,
+                colourEnum: t.colourEnum,
+                callsigns: t.players.map((p) => p.callsign),
+              }))}
+              side1GameTeamId={
+                matchDetail?.halves.find((h) => h.gameId === game.id)?.side1.gameTeamId ?? null
+              }
+              addToCompetitionAction={addLbGameToCompetitionAction}
+              removeFromCompetitionAction={removeLbGameFromCompetitionAction}
+              assignAction={assignLbGameMatchAction}
+              unassignAction={unassignLbGameMatchAction}
+            />
+          )}
+          {canEdit && (
+            <LbMatchManager
+              gameId={game.id}
+              gameTeams={teams.map((t) => ({
+                id: t.id,
+                name: t.name,
+                colourEnum: t.colourEnum,
+                callsigns: t.players.map((p) => p.callsign),
+              }))}
+              sideNames={sideNames}
+              competitionMatchLabel={
+                competitionMatch
+                  ? `${competitionMatch.roundName} · Match ${competitionMatch.matchNumber}`
+                  : undefined
+              }
+              matchDetail={matchDetail}
+              rosterWarnings={rosterWarnings}
+              candidateGames={candidateGames}
+              otCandidateGames={otCandidateGames}
+              linkAction={linkLbMatchAction}
+              unlinkAction={unlinkLbMatchAction}
+              addOvertimeAction={addLbMatchOvertimeAction}
+              removeOvertimeAction={removeLbMatchOvertimeAction}
             />
           )}
         </div>
-        {matchDetail ? (
-          <div className="flex items-center gap-4 text-sm text-muted-foreground flex-wrap">
-            <span>{game.centerName}</span>
-            {matchDetail.halves.map((h) => {
-              const caveat = haltCaveat(h.gameOutcome, h.gameExcluded);
-              return (
-                <span key={h.gameId} className="flex items-center gap-1.5">
-                  {h.half > 2 ? (
-                    <Badge variant="outline" className="text-xs px-1 py-0">
-                      {halfLabel(h.half)}
-                    </Badge>
-                  ) : (
-                    `${halfLabel(h.half)}:`
-                  )}{" "}
-                  {formatDateTime(h.gameStartTime)}
-                  {caveat && (
-                    <Badge variant="destructive" className="text-xs px-1 py-0">
-                      {caveat}
-                    </Badge>
-                  )}
-                </span>
-              );
-            })}
-          </div>
-        ) : (
-          <p className="text-muted-foreground text-sm">
-            {game.centerName} · {formatDateTime(game.startTime)} · {formatMs(game.actualDuration)}
-          </p>
-        )}
-        <p className="flex items-center gap-4 text-sm text-muted-foreground flex-wrap">
-          {(matchDetail
-            ? matchDetail.halves.map((h) => ({
-                key: h.gameId,
-                label: halfLabel(h.half),
-                tdfFilename: h.tdfFilename,
-              }))
-            : [{ key: game.id, label: null, tdfFilename: game.tdfFilename }]
-          ).map(({ key, label, tdfFilename }) => (
-            <span key={key}>
-              {label && `${label}: `}
-              <a
-                href={getTdfArchiveUrl(tdfFilename)}
-                className="hover:underline"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {tdfFilename}
-              </a>
-            </span>
-          ))}
-        </p>
-        <div className="flex items-center gap-2 flex-wrap">
-          {game.outcome === "aborted" && <Badge variant="destructive">Aborted</Badge>}
-          {game.outcome === "replay" && <Badge variant="destructive">Replay</Badge>}
-          {game.exclude && <Badge variant="destructive">Excluded from Stats</Badge>}
-        </div>
-        {canManage && <EditModeToggle editMode={editMode} />}
-        {canEdit && (
-          <div className="flex items-center gap-2 flex-wrap">
-            <DeleteGameButton gameId={game.id} />
-            <ExcludeToggleButton
-              gameId={game.id}
-              excluded={game.exclude}
-              action={toggleExcludeAction}
-            />
-            <MarkReplayButton
-              gameId={game.id}
-              isReplay={game.outcome === "replay"}
-              action={markLbGameAsReplayAction}
-            />
-            <MarkAbortedButton
-              gameId={game.id}
-              isAborted={game.outcome === "aborted"}
-              action={markLbGameAsAbortedAction}
-            />
-          </div>
-        )}
-        {canEdit && (
-          <LbGameCompetitionManager
-            gameId={game.id}
-            competition={gameCompetition}
-            availableCompetitions={availableCompetitions}
-            assignment={competitionMatch}
-            openMatches={openMatches}
-            gameTeams={teams.map((t) => ({
-              id: t.id,
-              name: t.name,
-              colourEnum: t.colourEnum,
-              callsigns: t.players.map((p) => p.callsign),
-            }))}
-            side1GameTeamId={
-              matchDetail?.halves.find((h) => h.gameId === game.id)?.side1.gameTeamId ?? null
-            }
-            addToCompetitionAction={addLbGameToCompetitionAction}
-            removeFromCompetitionAction={removeLbGameFromCompetitionAction}
-            assignAction={assignLbGameMatchAction}
-            unassignAction={unassignLbGameMatchAction}
-          />
-        )}
-        {canEdit && (
-          <LbMatchManager
-            gameId={game.id}
-            gameTeams={teams.map((t) => ({
-              id: t.id,
-              name: t.name,
-              colourEnum: t.colourEnum,
-              callsigns: t.players.map((p) => p.callsign),
-            }))}
-            sideNames={sideNames}
-            competitionMatchLabel={
-              competitionMatch
-                ? `${competitionMatch.roundName} · Match ${competitionMatch.matchNumber}`
-                : undefined
-            }
-            matchDetail={matchDetail}
-            rosterWarnings={rosterWarnings}
-            candidateGames={candidateGames}
-            otCandidateGames={otCandidateGames}
-            linkAction={linkLbMatchAction}
-            unlinkAction={unlinkLbMatchAction}
-            addOvertimeAction={addLbMatchOvertimeAction}
-            removeOvertimeAction={removeLbMatchOvertimeAction}
-          />
-        )}
-      </div>
 
-      <Tabs defaultValue="scoreboard">
-        <TabsList>
-          <TabsTrigger value="scoreboard">Scoreboard</TabsTrigger>
-          <TabsTrigger value="momentum">Momentum</TabsTrigger>
-          <TabsTrigger value="replay">Replay</TabsTrigger>
-          {showVideosTab && <TabsTrigger value="videos">Videos</TabsTrigger>}
-        </TabsList>
-        <TabsContent value="scoreboard" className="mt-6 space-y-8">
-          {matchDetail ? (
-            <>
-              <LbMatchSideSummary matchDetail={matchDetail} sideNames={sideNames} />
-              <LbMatchCombinedScoreboard
-                matchDetail={matchDetail}
-                gamesById={matchGamesDetail}
-                sideNames={sideNames}
-              />
-              <LbMatchDetailsDisclosure>
-                <LbMatchScorecards
+        <Tabs defaultValue="scoreboard">
+          <TabsList>
+            <TabsTrigger value="scoreboard">Scoreboard</TabsTrigger>
+            <TabsTrigger value="momentum">Momentum</TabsTrigger>
+            <TabsTrigger value="replay">Replay</TabsTrigger>
+            {showVideosTab && <TabsTrigger value="videos">Videos</TabsTrigger>}
+          </TabsList>
+          <TabsContent value="scoreboard" className="mt-6 space-y-8">
+            {matchDetail ? (
+              <>
+                <LbMatchSideSummary matchDetail={matchDetail} sideNames={sideNames} />
+                <LbMatchCombinedScoreboard
                   matchDetail={matchDetail}
                   gamesById={matchGamesDetail}
                   sideNames={sideNames}
                 />
-              </LbMatchDetailsDisclosure>
-            </>
-          ) : (
-            <>
-              {teams.map((team) => {
-                const color = getTeamColor(team.colourEnum);
-                return (
-                  <section key={team.id} className="space-y-0">
-                    <div
-                      className={`flex items-center justify-between px-4 py-2 border-l-4 ${color?.border ?? "border-border"} bg-muted/40 rounded-tr-md`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className={`font-bold text-lg ${color?.text ?? ""}`}>
-                          {team.name}
+                <LbMatchDetailsDisclosure>
+                  <LbMatchScorecards
+                    matchDetail={matchDetail}
+                    gamesById={matchGamesDetail}
+                    sideNames={sideNames}
+                  />
+                </LbMatchDetailsDisclosure>
+              </>
+            ) : (
+              <>
+                {teams.map((team) => {
+                  const color = getTeamColor(team.colourEnum);
+                  return (
+                    <section key={team.id} className="space-y-0">
+                      <div
+                        className={`flex items-center justify-between px-4 py-2 border-l-4 ${color?.border ?? "border-border"} bg-muted/40 rounded-tr-md`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className={`font-bold text-lg ${color?.text ?? ""}`}>
+                            {team.name}
+                          </span>
+                          {team.result === "win" && <Badge variant="default">Win</Badge>}
+                          {team.result === "loss" && <Badge variant="secondary">Loss</Badge>}
+                          {team.result === "draw" && <Badge variant="secondary">Draw</Badge>}
+                        </div>
+                        <span className="tabular-nums font-semibold">
+                          {formatScore(team.score ?? 0)}
                         </span>
-                        {team.result === "win" && <Badge variant="default">Win</Badge>}
-                        {team.result === "loss" && <Badge variant="secondary">Loss</Badge>}
-                        {team.result === "draw" && <Badge variant="secondary">Draw</Badge>}
                       </div>
-                      <span className="tabular-nums font-semibold">
-                        {formatScore(team.score ?? 0)}
-                      </span>
-                    </div>
-                    <LbTeamScoreboard team={team} />
-                  </section>
-                );
-              })}
-              <section className="space-y-1.5">
-                <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  Possession
-                </h2>
-                <LbPossessionBar teams={possessionTeams} />
-              </section>
-            </>
-          )}
-        </TabsContent>
-        <TabsContent value="momentum" className="mt-6">
-          <LbMomentumTab
-            games={
-              matchDetail
-                ? matchDetail.halves.map((h) => ({
-                    gameId: h.gameId,
-                    label: halfLabel(h.half),
-                    teamNames: sideNames
-                      ? new Map([
-                          [h.side1.gameTeamId, sideNames[0]],
-                          [h.side2.gameTeamId, sideNames[1]],
-                        ])
-                      : undefined,
-                  }))
-                : [{ gameId: game.id, label: null }]
-            }
-          />
-        </TabsContent>
-        <TabsContent value="replay" className="mt-6">
-          {matchDetail ? (
-            <LbReplayTab
-              mode="match"
-              matchId={matchDetail.id}
-              duration={replayDuration}
-              sideNames={sideNames}
-            />
-          ) : (
-            <LbReplayTab mode="game" gameId={game.id} duration={replayDuration} />
-          )}
-        </TabsContent>
-        {showVideosTab && (
-          <TabsContent value="videos" className="mt-6">
-            <VideoManager
-              gameId={game.id}
-              videos={videos}
-              roster={videoRoster}
-              canEdit={canEdit}
-              addAction={addLbGameVideoAction}
-              removeAction={removeLbGameVideoAction}
-              updateAction={updateLbGameVideoAction}
-              gameLabels={gameLabels}
+                      <LbTeamScoreboard team={team} />
+                    </section>
+                  );
+                })}
+                <section className="space-y-1.5">
+                  <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Possession
+                  </h2>
+                  <LbPossessionBar teams={possessionTeams} />
+                </section>
+              </>
+            )}
+          </TabsContent>
+          <TabsContent value="momentum" className="mt-6">
+            <LbMomentumTab
+              games={
+                matchDetail
+                  ? matchDetail.halves.map((h) => ({
+                      gameId: h.gameId,
+                      label: halfLabel(h.half),
+                      teamNames: sideNames
+                        ? new Map([
+                            [h.side1.gameTeamId, sideNames[0]],
+                            [h.side2.gameTeamId, sideNames[1]],
+                          ])
+                        : undefined,
+                    }))
+                  : [{ gameId: game.id, label: null }]
+              }
             />
           </TabsContent>
-        )}
-      </Tabs>
-    </div>
+          <TabsContent value="replay" className="mt-6">
+            {matchDetail ? (
+              <LbReplayTab
+                mode="match"
+                matchId={matchDetail.id}
+                duration={replayDuration}
+                sideNames={sideNames}
+              />
+            ) : (
+              <LbReplayTab mode="game" gameId={game.id} duration={replayDuration} />
+            )}
+          </TabsContent>
+          {showVideosTab && (
+            <TabsContent value="videos" className="mt-6">
+              <VideoManager
+                gameId={game.id}
+                videos={videos}
+                roster={videoRoster}
+                canEdit={canEdit}
+                addAction={addLbGameVideoAction}
+                removeAction={removeLbGameVideoAction}
+                updateAction={updateLbGameVideoAction}
+                gameLabels={gameLabels}
+              />
+            </TabsContent>
+          )}
+        </Tabs>
+      </div>
+    </ViewFiltersProvider>
   );
 }

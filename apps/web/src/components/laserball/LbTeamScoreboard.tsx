@@ -16,7 +16,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { formatMs } from "@/lib/format";
 import type { LbGameDetailPlayer, LbGameDetailTeam } from "@lfstats/db";
 import { WarningIcon } from "@phosphor-icons/react";
-import Link from "next/link";
+import { PlayerLink } from "@/components/filters/ViewFiltersProvider";
 import { useState } from "react";
 
 // "for / against" cell — done count and received count.
@@ -66,13 +66,13 @@ export function LbTeamScoreboard({ team }: { team: LbGameDetailTeam }) {
                     <WarningIcon className="size-3.5 text-orange-500 shrink-0" />
                   )}
                   {player.playerId !== null ? (
-                    <Link
-                      href={`/players/${player.iplId?.replace(/^#/, "")}?game=lb`}
+                    <PlayerLink
+                      iplId={player.iplId ?? ""}
                       className="hover:underline"
                       onClick={(e) => e.stopPropagation()}
                     >
                       {player.callsign}
-                    </Link>
+                    </PlayerLink>
                   ) : (
                     player.callsign
                   )}

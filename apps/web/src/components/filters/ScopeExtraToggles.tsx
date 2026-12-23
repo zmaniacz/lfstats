@@ -5,7 +5,7 @@
 
 import { useRouter } from "next/navigation";
 import { Toggle } from "@/components/ui/toggle";
-import { buildFilterUrl } from "./filter-url";
+import { ALL_GAMES, buildFilterUrl } from "@/lib/filter-state";
 
 /**
  * Pool / Finals / Mercs toggles for competition-scope pages. Consolidates the
@@ -32,7 +32,8 @@ export function ScopeExtraToggles({
     router.push(
       buildFilterUrl(
         basePath,
-        { scope: "competition", center: null, competition: competitionSlug },
+        // Rounds, finals and mercs only exist for SM5 competitions.
+        { ...ALL_GAMES, scope: "competition", competition: competitionSlug },
         {
           pool: next.showPool ? null : "0",
           finals: next.showFinals ? "1" : null,

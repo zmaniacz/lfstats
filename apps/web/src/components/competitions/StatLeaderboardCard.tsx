@@ -15,6 +15,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { formatScore, formatMsDuration, formatMs, formatMsPrecise } from "@/lib/format";
 import Link from "next/link";
+import { PlayerLink } from "@/components/filters/ViewFiltersProvider";
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 
@@ -123,17 +124,13 @@ export function StatLeaderboardCard({
           </TableHeader>
           <TableBody>
             {pageRows.map((r) => {
-              const iplIdForUrl = r.iplId.startsWith("#") ? r.iplId.slice(1) : r.iplId;
               const value = applyFormat(r.value, format);
               return (
                 <TableRow key={r.scorecardId ?? r.playerId}>
                   <TableCell className="font-medium">
-                    <Link
-                      href={`/players/${iplIdForUrl}${gameType === "lb" ? "?game=lb" : ""}`}
-                      className="hover:underline"
-                    >
+                    <PlayerLink iplId={r.iplId} className="hover:underline">
                       {r.callsign}
-                    </Link>
+                    </PlayerLink>
                   </TableCell>
                   <TableCell className="tabular-nums text-right">
                     {r.gameSlug ? (

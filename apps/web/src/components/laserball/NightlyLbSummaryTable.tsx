@@ -4,7 +4,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
+import { PlayerLink } from "@/components/filters/ViewFiltersProvider";
 import { ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react";
 import {
   Table,
@@ -285,12 +285,9 @@ export function NightlyLbSummaryTable({ rows }: { rows: NightlyLbScorecardRow[] 
                   <TableRow key={s.playerId ?? `guest:${s.callsign}`}>
                     <TableCell className="font-medium">
                       {s.playerId !== null ? (
-                        <Link
-                          href={`/players/${s.iplId?.replace(/^#/, "")}?game=lb`}
-                          className="hover:underline"
-                        >
+                        <PlayerLink iplId={s.iplId ?? ""} className="hover:underline">
                           {s.callsign}
-                        </Link>
+                        </PlayerLink>
                       ) : (
                         s.callsign
                       )}

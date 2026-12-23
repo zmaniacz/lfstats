@@ -21,7 +21,7 @@ import { formatMs, formatPct, formatScore } from "@/lib/format";
 import { getPosition } from "@/lib/positions";
 import type { GameDetailPlayer, GameDetailTeam, PenaltyRecord } from "@lfstats/db";
 import { CaretRightIcon, CardsIcon, WarningIcon } from "@phosphor-icons/react";
-import Link from "next/link";
+import { PlayerLink } from "@/components/filters/ViewFiltersProvider";
 import { Fragment, useState } from "react";
 
 type PenaltyActions = React.ComponentProps<typeof PlayerStatsSheet>["penaltyActions"];
@@ -122,13 +122,13 @@ export function TeamStatsTable({
                         <WarningIcon className="size-3.5 text-orange-500 shrink-0" />
                       )}
                       {player.playerId !== null ? (
-                        <Link
-                          href={`/players/${player.iplId?.replace(/^#/, "")}`}
+                        <PlayerLink
+                          iplId={player.iplId ?? ""}
                           className="hover:underline"
                           onClick={(e) => e.stopPropagation()}
                         >
                           {player.callsign}
-                        </Link>
+                        </PlayerLink>
                       ) : (
                         player.callsign
                       )}

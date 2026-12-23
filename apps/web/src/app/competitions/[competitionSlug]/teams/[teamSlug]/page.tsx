@@ -31,6 +31,8 @@ import { TeamPlayerComparisonTable } from "@/components/competitions/TeamPlayerC
 import { TeamWinsByColorChart } from "@/components/competitions/TeamWinsByColorChart";
 import { Settings } from "lucide-react";
 import { auth } from "@/auth";
+import { ViewFiltersProvider } from "@/components/filters/ViewFiltersProvider";
+import { competitionViewFilters } from "@/lib/filter-context";
 
 const getCompetition = cache(getCompetitionBySlug);
 const getCompetitionTeam = cache(getCompetitionTeamBySlug);
@@ -73,6 +75,8 @@ export default async function CompetitionTeamPage({
     (r) => r.role === "superAdmin" || r.role === "admin" || r.role === "centerAdmin",
   );
 
+  const linkFilters = await competitionViewFilters(competition.slug, competition.gameType);
+
   const header = (
     <div className="flex items-center justify-between gap-4 flex-wrap">
       <div className="flex items-center gap-4">
@@ -110,21 +114,23 @@ export default async function CompetitionTeamPage({
       getLbCompetitionMatchResults(competition.id, { teamId: team.id }),
     ]);
     return (
-      <div className="space-y-6">
-        {header}
-        <Card>
-          <CardHeader>
-            <CardTitle>Roster</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <LbTeamRosterTable roster={roster} stats={stats} />
-          </CardContent>
-        </Card>
-        <LbMatchCardSections
-          sections={lbMatchSections(matches)}
-          competitionSlug={competition.slug}
-        />
-      </div>
+      <ViewFiltersProvider filters={linkFilters}>
+        <div className="space-y-6">
+          {header}
+          <Card>
+            <CardHeader>
+              <CardTitle>Roster</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <LbTeamRosterTable roster={roster} stats={stats} />
+            </CardContent>
+          </Card>
+          <LbMatchCardSections
+            sections={lbMatchSections(matches)}
+            competitionSlug={competition.slug}
+          />
+        </div>
+      </ViewFiltersProvider>
     );
   }
 
@@ -196,46 +202,48 @@ export default async function CompetitionTeamPage({
   const sortedRounds = [...rounds.values()].sort((a, b) => a.roundNumber - b.roundNumber);
 
   return (
-    <div className="space-y-6">
-      {header}
-      <MvpModelNotice model={mvpModel} />
+    <ViewFiltersProvider filters={linkFilters}>
+      <div className="space-y-6">
+        {header}
+        <MvpModelNotice model={mvpModel} />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Roster</CardTitle>
-          {legacy && (
-            <CardDescription>
-              Played from printed scorecards, which record end-of-game totals only. MVP* is the
-              legacy formula and is not comparable with modern MVP; stats that need the event stream
-              exist only for TDF games.
-            </CardDescription>
-          )}
-        </CardHeader>
-        <CardContent>
-          <TeamPlayerComparisonTable rows={rosterRows} stats={playerStats} legacy={legacy} />
-        </CardContent>
-      </Card>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>
           <CardHeader>
-            <CardTitle>Wins by Team Color</CardTitle>
+            <CardTitle>Roster</CardTitle>
+            {legacy && (
+              <CardDescription>
+                Played from printed scorecards, which record end-of-game totals only. MVP* is the
+                legacy formula and is not comparable with modern MVP; stats that need the event
+                stream exist only for TDF games.
+              </CardDescription>
+            )}
           </CardHeader>
           <CardContent>
-            <TeamWinsByColorChart data={resultsByColor} />
+            <TeamPlayerComparisonTable rows={rosterRows} stats={playerStats} legacy={legacy} />
           </CardContent>
         </Card>
-      </div>
 
-      <MatchCardSections
-        sections={sortedRounds.map((round) => ({
-          key: round.roundId,
-          title: round.roundName,
-          multiplier: round.roundMultiplier,
-          matches: round.matches,
-        }))}
-        competitionSlug={competition.slug}
-      />
-    </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>Wins by Team Color</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <TeamWinsByColorChart data={resultsByColor} />
+            </CardContent>
+          </Card>
+        </div>
+
+        <MatchCardSections
+          sections={sortedRounds.map((round) => ({
+            key: round.roundId,
+            title: round.roundName,
+            multiplier: round.roundMultiplier,
+            matches: round.matches,
+          }))}
+          competitionSlug={competition.slug}
+        />
+      </div>
+    </ViewFiltersProvider>
   );
 }
