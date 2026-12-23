@@ -4,6 +4,7 @@
 import type { Metadata } from "next";
 import { Fragment } from "react";
 import Link from "next/link";
+import { PlayerLink } from "@/components/filters/ViewFiltersProvider";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { getUserFavorites, getUserFavoritePlayers, getUserLbFavorites } from "@lfstats/db";
@@ -120,12 +121,9 @@ export default async function FavoritesPage() {
               {favoritePlayers.map((p) => (
                 <TableRow key={p.id}>
                   <TableCell>
-                    <Link
-                      href={`/players/${p.iplId.replace(/^#/, "")}`}
-                      className="hover:underline font-medium"
-                    >
+                    <PlayerLink iplId={p.iplId} className="hover:underline font-medium">
                       {p.currentCallsign}
-                    </Link>
+                    </PlayerLink>
                   </TableCell>
                   <TableCell className="tabular-nums">{p.totalGames}</TableCell>
                   <TableCell className="tabular-nums">

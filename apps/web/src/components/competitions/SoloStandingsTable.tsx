@@ -4,7 +4,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
+import { PlayerLink } from "@/components/filters/ViewFiltersProvider";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import {
   Table,
@@ -148,9 +148,9 @@ export function SoloStandingsTable({ standings }: { standings: SoloStandingsRow[
             <TableCell className="text-right tabular-nums text-muted-foreground">{rank}</TableCell>
             <TableCell className="font-medium">
               {row.iplId ? (
-                <Link href={`/players/${row.iplId.replace("#", "")}`} className="hover:underline">
+                <PlayerLink iplId={row.iplId} className="hover:underline">
                   {row.callsign}
-                </Link>
+                </PlayerLink>
               ) : (
                 row.callsign
               )}

@@ -8,7 +8,7 @@ import { LaserballGamesTable } from "@/components/laserball/LaserballGamesTable"
 import { toGameScopeFilter, type FilterContext } from "@/lib/filter-context";
 
 export async function LaserballGamesContent({ ctx }: { ctx: FilterContext }) {
-  if (ctx.scope === "competition" && ctx.competition) {
+  if (ctx.competition) {
     return <LbCompetitionGames competitionId={ctx.competition.id} slug={ctx.competition.slug} />;
   }
 

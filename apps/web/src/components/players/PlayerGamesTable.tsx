@@ -5,6 +5,7 @@
 
 import { Fragment, useState, useMemo } from "react";
 import Link from "next/link";
+import { CenterLink } from "@/components/filters/ViewFiltersProvider";
 import { ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react";
 import type { PlayerGameListItem } from "@lfstats/db";
 import {
@@ -279,9 +280,9 @@ export function PlayerGamesTable({ games }: { games: PlayerGameListItem[] }) {
                   )}
                 </TableCell>
                 <TableCell>
-                  <Link href={`/centers/${game.centerSlug}`} className="hover:underline">
+                  <CenterLink slug={game.centerSlug} className="hover:underline">
                     {game.centerName}
-                  </Link>
+                  </CenterLink>
                 </TableCell>
                 <TableCell className="tabular-nums">{formatDateTime(game.startTime)}</TableCell>
                 <TableCell>{game.outcomeLabel}</TableCell>

@@ -19,7 +19,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { formatHitDiff, formatMVP, formatPct, formatScore, formatWinRate } from "@/lib/format";
 import type { PlayerSocialAverages } from "@lfstats/db";
 import { ArrowDown, ArrowUp, ArrowUpDown, TrendingDown, TrendingUp } from "lucide-react";
-import Link from "next/link";
+import { PlayerLink } from "@/components/filters/ViewFiltersProvider";
 import { useMemo, useState } from "react";
 
 type PlayerSummary = {
@@ -302,12 +302,9 @@ export function NightlySummaryTable({ rows, lifetimeAvgs }: Props) {
                     <TableRow key={s.playerId ?? `guest:${s.callsign}`}>
                       <TableCell className="font-medium">
                         {s.playerId !== null ? (
-                          <Link
-                            href={`/players/${s.iplId?.replace(/^#/, "")}`}
-                            className="hover:underline"
-                          >
+                          <PlayerLink iplId={s.iplId ?? ""} className="hover:underline">
                             {s.callsign}
-                          </Link>
+                          </PlayerLink>
                         ) : (
                           s.callsign
                         )}

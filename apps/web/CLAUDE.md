@@ -294,68 +294,61 @@ Worked examples: `VideoManager.tsx`, `BulkAssignForm.tsx`, `ForfeitButtons.tsx`,
 `void | {ok:true} | {ok:false,error:string}` prop type for a component shared across call
 sites that haven't all migrated.
 
-## Cross-Page Filter State (scope / gameType / center / competition)
+## Cross-Page Filter State (game type / scope / center / competition / dates)
 
-Four filter dimensions are shared across the "browse" pages (games, players, leaderboards,
-centers, penalties, standings, all-star, player profile):
+A `ViewFilters` (`lib/filter-state.ts`) says which games a view covers: `gameType` (`"sm5" | "lb"`,
+displayed fully separately), `scope` (`"social" | "competition" | "all"`), `center` and
+`competition` (slugs, `null` for all) and a date range. Center and dates apply outside competition
+scope, competition only inside it.
 
-- `gameType`: `"sm5" | "lb"` — SM5 vs Laserball. Displayed fully separately.
-- `scope`: `"social" | "competition" | "all"`.
-- `center`: a center slug, or `null` for "all centers" (applies in social scope).
-- `competition`: a competition slug, or `null` for "all competitions" (applies in competition
-  scope; each game type lists only its own competitions).
+### The rules
 
-### Storage: cookies, split by game type
+1. **The URL describes the whole view.** If it has any filter param (`game`, `scope`, `center`,
+   `competition`, `from`, `to`), the memory is ignored. Links spell everything out, including
+   `center=all` and `game=sm5`. A param naming something that doesn't exist is a 404, never a
+   silent fallback to something else.
+2. **Links carry their context.** Clicking a player on a nightly shows that center's social games;
+   on standings, that competition; on a game, its competition or its center's social games.
+3. **Only the sidebar uses the memory.** Sidebar links are bare, and a bare URL on a _hub_ page
+   reopens the last view. A bare _detail_ page (player, center, head to head) shows every game.
+4. **Viewing is choosing.** A hub page remembers what it shows. Detail, team and game pages never
+   write the memory, dates are never remembered, and neither is a default nobody chose (so
+   "newest event" keeps meaning the newest).
 
-Cookie names live in `lib/filter-cookies.ts` (`filterCookieNames(gameType)`, `GAME_TYPE_COOKIE`).
-SM5 and Laserball keep **independent** scope/center/competition cookies (`lastScope`/
-`lastCenterSlug`/`lastCompetitionSlug` for SM5, `lbLastScope`/`lbLastCenterSlug`/
-`lbLastCompetitionSlug` for Laserball) so switching game type never leaks an SM5-only center
-selection into Laserball or vice versa. `lastGameType` is a single shared cookie (no
-per-game-type split, since it selects _between_ the two namespaces).
+Hub pages: games, players, leaderboards, centers, penalties, standings, all-star, nightly,
+nightly-lb.
 
-### Resolution order (everywhere): URL param > cookie > default
+### Where it lives
 
-- **Server-side, in every page component:** call `resolveGameType(searchParams.game)` and
-  `resolveFilterContext(searchParams, { gameType, defaultScope?, allowedScopes? })` from
-  `lib/filter-context.ts`. These are the only sanctioned entry points for reading filter
-  cookies server-side. Never call `cookies()` from `next/headers` and hand-parse a
-  scope/center/competition/gameType cookie inline in a page, and never redeclare a cookie
-  name as a local string literal — always source names from `filterCookieNames()` /
-  `CENTER_COOKIE` etc. in `lib/filter-cookies.ts`.
-- **Client-side, anywhere a user changes a filter:** write cookies exclusively via
-  `writeFilterCookies(state, gameType)` and `writeGameTypeCookie(gameType)` from
-  `components/filters/filter-url.ts`. Never write `document.cookie` inline in a component —
-  if you need a new filter-cookie write site, add a helper to `filter-url.ts` instead of
-  duplicating the `document.cookie = ...` string-building logic.
+- `lib/filter-state.ts` — pure rules: `resolveFilters`, `buildFilterUrl`, `changeScope`, the memory
+  format. Tested in `lib/filter-state.test.ts` (`pnpm --filter web test`); add a case there when
+  changing a rule.
+- `lib/filter-context.ts` — server side: `resolveFilterContext`, `toGameScopeFilter`, `filterKey`
+  (Suspense keys), `resolveNightlyCenter`, and `gameViewFilters` / `competitionViewFilters` for
+  pages whose context isn't in their URL.
+- `components/filters/ViewFiltersProvider.tsx` — `<ViewFiltersProvider>`, `<PlayerLink>`,
+  `<CenterLink>`.
+- `components/filters/HubFilters.tsx` — wraps a hub page: provider plus `<RememberFilters>`, which
+  writes the memory and replaces a bare URL that came from the memory with the explicit one.
+- `components/filters/FilterBar.tsx`, `GameTypeToggle.tsx` — the controls. They only navigate.
 
-### Shared components
+The memory is one JSON cookie, `filterMemory`, with separate SM5 and Laserball sections. It is one
+cookie so that its parts can't come from different visits.
 
-- `components/filters/FilterBar.tsx` — renders the scope toggle / center select / competition
-  select for a page, calls `writeFilterCookies` + `router.push` on change. `mode`:
-  `"generic"` (all 3 scopes) | `"social-only"` | `"competition-only"`.
-- `components/filters/GameTypeToggle.tsx` — SM5/Laserball switcher, calls `writeGameTypeCookie`
-  on click.
-- `components/filters/filter-url.ts` — `buildFilterUrl()`, `writeFilterCookies()`,
-  `writeGameTypeCookie()`. The single source of truth for both URL-building and cookie-writing.
-- `components/filters/ResetFilterCookies.tsx` — mount this (client component, writes cookies in
-  a `useEffect` on mount) on any page that must force a specific scope+gameType every time it's
-  landed on, regardless of what's currently stored (e.g. `/nightly` always resets to
-  `scope="social"`, `gameType="sm5"`; `/nightly-lb` to `scope="social"`, `gameType="lb"`). It
-  intentionally does not touch center/competition cookies — those stay sticky even on a
-  forced-reset landing page. Use this pattern for any future page with the same "always open in
-  a fixed context" requirement rather than inventing a new session-storage or query-param based
-  mechanism.
+### Linking to a player or center
 
-### Adding a new filter-consuming page
+Always use `<PlayerLink iplId={…}>` or `<CenterLink slug={…}>`, never a hand-written
+`/players/…` or `/centers/…` href: they read the page's context from the provider. With no provider
+above them (rankings, favorites) they link bare, i.e. to every game.
 
-1. Resolve filters server-side with `resolveGameType` + `resolveFilterContext`.
-2. Render `<GameTypeToggle>` (if the page supports both game types) and `<FilterBar>` with the
-   resolved values.
-3. If the page needs to force a specific scope/gameType on landing rather than inherit the
-   sticky cookie values, mount `<ResetFilterCookies>` with the desired fixed values.
-4. Never write `document.cookie` or read `cookies()` directly — always go through
-   `lib/filter-context.ts` (server) and `components/filters/filter-url.ts` (client).
+### Adding a filter-consuming page
+
+1. Resolve with `resolveFilterContext(await searchParams, { page: "hub" | "detail" })`. Pass
+   `gameType` if the page shows only one, and `competitionOnly` if it always shows one competition.
+2. Wrap a hub page in `<HubFilters ctx={ctx}>`, a detail page in
+   `<ViewFiltersProvider filters={ctx.filters}>`.
+3. Render `<GameTypeToggle>` (if both game types apply) and `<FilterBar filters={ctx.filters}>`.
+4. Never read or write the `filterMemory` cookie directly.
 
 ## What Not to Build
 

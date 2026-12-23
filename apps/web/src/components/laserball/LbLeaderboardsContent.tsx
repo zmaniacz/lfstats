@@ -69,7 +69,6 @@ function TotalAvgCard({
       rows={rows}
       format1="integer"
       format2="decimal"
-      gameType="lb"
     />
   );
 }

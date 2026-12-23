@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/table";
 import { formatMVP, formatPct, formatHitDiff } from "@/lib/format";
 import type { AllStarPlayer } from "@lfstats/db";
-import Link from "next/link";
+import { PlayerLink } from "@/components/filters/ViewFiltersProvider";
 
 export function AllStarPositionTable({
   title,
@@ -42,14 +42,13 @@ export function AllStarPositionTable({
             </TableHeader>
             <TableBody>
               {players.map((p, i) => {
-                const iplIdForUrl = p.iplId.startsWith("#") ? p.iplId.slice(1) : p.iplId;
                 return (
                   <TableRow key={p.playerId}>
                     <TableCell className="text-muted-foreground tabular-nums">{i + 1}</TableCell>
                     <TableCell className="font-medium">
-                      <Link href={`/players/${iplIdForUrl}`} className="hover:underline">
+                      <PlayerLink iplId={p.iplId} className="hover:underline">
                         {p.callsign}
-                      </Link>
+                      </PlayerLink>
                     </TableCell>
                     <TableCell className="tabular-nums">
                       {p.positionGames}/{p.totalGames}

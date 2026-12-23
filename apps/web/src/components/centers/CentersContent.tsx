@@ -2,7 +2,7 @@
 // Copyright (C) 2015 Russell Lewis
 
 import type { MvpModelRef } from "@lfstats/db";
-import Link from "next/link";
+import { CenterLink } from "@/components/filters/ViewFiltersProvider";
 import {
   getCenterPositionStats,
   getGlobalMvpComponents,
@@ -75,9 +75,9 @@ export async function CentersContent({
                     {stats.map((s) => (
                       <TableRow key={s.centerId}>
                         <TableCell>
-                          <Link href={`/centers/${s.centerSlug}`} className="hover:underline">
+                          <CenterLink slug={s.centerSlug} className="hover:underline">
                             {s.centerName}
-                          </Link>
+                          </CenterLink>
                         </TableCell>
                         <TableCell className="text-right tabular-nums">
                           {formatMVP(s.avgMvp)}

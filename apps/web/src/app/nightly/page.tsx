@@ -7,17 +7,11 @@ import { MvpModelNotice } from "@/components/mvp/MvpModelNotice";
 import { resolveMvpModel } from "@/lib/mvp-model";
 import { DateFilter } from "@/components/nightly/DateFilter";
 import { FilterBar } from "@/components/filters/FilterBar";
-import { ResetFilterCookies } from "@/components/filters/ResetFilterCookies";
+import { HubFilters } from "@/components/filters/HubFilters";
 import { NightlyContent } from "@/components/nightly/NightlyContent";
 import { NightlySkeleton } from "@/components/nightly/NightlySkeleton";
-import {
-  getCenterBySlug,
-  getCenterList,
-  getGameDatesForCenter,
-  getMostRecentSocialCenterSlug,
-} from "@lfstats/db";
-import { CENTER_COOKIE } from "@/lib/filter-cookies";
-import { cookies } from "next/headers";
+import { getCenterBySlug, getGameDatesForCenter, getMostRecentSocialCenterSlug } from "@lfstats/db";
+import { resolveNightlyCenter } from "@/lib/filter-context";
 
 export const metadata: Metadata = { title: "Nightly Stats" };
 
@@ -33,22 +27,15 @@ export default async function NightlyPage({
   // eslint-disable-next-line react/purity
   const today = new Date().toISOString().split("T")[0];
 
-  const [centers, cookieStore] = await Promise.all([getCenterList(), cookies()]);
-
-  // Resolve center: explicit param > remembered cookie > most recent social center.
-  const cookieCenter = cookieStore.get(CENTER_COOKIE)?.value;
-  let centerSlug = centerSlugParam;
-  if (!centerSlug && cookieCenter && cookieCenter !== "all") {
-    if (centers.some((c) => c.slug === cookieCenter)) centerSlug = cookieCenter;
-  }
-  if (!centerSlug) {
-    centerSlug = (await getMostRecentSocialCenterSlug()) ?? undefined;
-  }
+  const { centers, centerSlug, ...hub } = await resolveNightlyCenter(
+    { center: centerSlugParam, date },
+    "sm5",
+    getMostRecentSocialCenterSlug,
+  );
 
   if (!centerSlug) {
     return (
-      <>
-        <ResetFilterCookies scope="social" gameType="sm5" />
+      <HubFilters ctx={hub}>
         <div className="p-6 space-y-6">
           <div className="flex flex-col gap-3">
             <h1 className="text-2xl font-bold">Nightly Stats</h1>
@@ -56,9 +43,7 @@ export default async function NightlyPage({
               <FilterBar
                 basePath="/nightly"
                 mode="social-only"
-                scope="social"
-                activeCenterSlug={null}
-                activeCompetitionSlug={null}
+                filters={hub.filters}
                 centers={centers}
                 competitions={[]}
               />
@@ -66,15 +51,14 @@ export default async function NightlyPage({
           </div>
           <p className="text-muted-foreground">No game data available.</p>
         </div>
-      </>
+      </HubFilters>
     );
   }
 
   const center = await getCenterBySlug(centerSlug);
   if (!center) {
     return (
-      <>
-        <ResetFilterCookies scope="social" gameType="sm5" />
+      <HubFilters ctx={hub}>
         <div className="p-6 space-y-6">
           <div className="flex flex-col gap-3">
             <h1 className="text-2xl font-bold">Nightly Stats</h1>
@@ -82,9 +66,7 @@ export default async function NightlyPage({
               <FilterBar
                 basePath="/nightly"
                 mode="social-only"
-                scope="social"
-                activeCenterSlug={null}
-                activeCompetitionSlug={null}
+                filters={hub.filters}
                 centers={centers}
                 competitions={[]}
               />
@@ -92,7 +74,7 @@ export default async function NightlyPage({
           </div>
           <p className="text-muted-foreground">Center not found.</p>
         </div>
-      </>
+      </HubFilters>
     );
   }
 
@@ -102,8 +84,7 @@ export default async function NightlyPage({
   const contentKey = [centerSlug, selectedDate, mvpModel?.version].join("|");
 
   return (
-    <>
-      <ResetFilterCookies scope="social" gameType="sm5" />
+    <HubFilters ctx={hub}>
       <div className="p-6 space-y-6">
         <div className="flex flex-col gap-3">
           <h1 className="text-2xl font-bold">Nightly Stats</h1>
@@ -111,13 +92,11 @@ export default async function NightlyPage({
             <FilterBar
               basePath="/nightly"
               mode="social-only"
-              scope="social"
-              activeCenterSlug={centerSlug}
-              activeCompetitionSlug={null}
+              filters={hub.filters}
               centers={centers}
               competitions={[]}
             >
-              <DateFilter selected={selectedDate} gameDates={gameDates} />
+              <DateFilter selected={selectedDate} gameDates={gameDates} centerSlug={centerSlug} />
             </FilterBar>
           </div>
         </div>
@@ -127,6 +106,6 @@ export default async function NightlyPage({
           <NightlyContent centerId={center.id} selectedDate={selectedDate} mvpModel={mvpModel} />
         </Suspense>
       </div>
-    </>
+    </HubFilters>
   );
 }

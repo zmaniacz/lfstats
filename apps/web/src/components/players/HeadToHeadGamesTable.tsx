@@ -5,6 +5,7 @@
 
 import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
+import { CenterLink } from "@/components/filters/ViewFiltersProvider";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import type { HeadToHeadGameRow } from "@lfstats/db";
 import {
@@ -185,9 +186,9 @@ export function HeadToHeadGamesTable({
                   </div>
                 </TableCell>
                 <TableCell>
-                  <Link href={`/centers/${g.centerSlug}`} className="hover:underline">
+                  <CenterLink slug={g.centerSlug} className="hover:underline">
                     {g.centerName}
-                  </Link>
+                  </CenterLink>
                 </TableCell>
                 <TableCell>
                   {outcomeLabel(g)}

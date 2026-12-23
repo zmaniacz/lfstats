@@ -4,7 +4,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
+import { PlayerLink } from "@/components/filters/ViewFiltersProvider";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import type { LbHeadToHeadRow } from "@lfstats/db";
 import {
@@ -215,18 +215,12 @@ export function LbHeadToHeadTable({ rows }: { rows: LbHeadToHeadRow[] }) {
         </TableHeader>
         <TableBody>
           {pageRows.map((row) => {
-            const iplIdForUrl = row.targetIplId.startsWith("#")
-              ? row.targetIplId.slice(1)
-              : row.targetIplId;
             return (
               <TableRow key={row.targetPlayerId}>
                 <TableCell>
-                  <Link
-                    href={`/players/${iplIdForUrl}?game=lb`}
-                    className="hover:underline font-medium"
-                  >
+                  <PlayerLink iplId={row.targetIplId} className="hover:underline font-medium">
                     {row.targetCallsign}
-                  </Link>
+                  </PlayerLink>
                 </TableCell>
                 {columns.map((c) => (
                   <TableCell key={c.column} className="tabular-nums">

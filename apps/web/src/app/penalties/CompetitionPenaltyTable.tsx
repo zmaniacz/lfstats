@@ -5,6 +5,7 @@
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
+import { PlayerLink } from "@/components/filters/ViewFiltersProvider";
 import type { CompetitionPenaltyRecord } from "@lfstats/db";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -248,12 +249,9 @@ export function CompetitionPenaltyTable({ competitionId, penalties, canEdit, act
                     </TableCell>
                     <TableCell>
                       {p.playerId ? (
-                        <Link
-                          href={`/players/${p.iplId?.replace(/^#/, "")}`}
-                          className="hover:underline"
-                        >
+                        <PlayerLink iplId={p.iplId ?? ""} className="hover:underline">
                           {p.callsign}
-                        </Link>
+                        </PlayerLink>
                       ) : (
                         p.callsign
                       )}

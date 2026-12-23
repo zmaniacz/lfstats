@@ -5,6 +5,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { PlayerLink } from "@/components/filters/ViewFiltersProvider";
 import { ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react";
 import type { LbGameDetailPlayer } from "@lfstats/db";
 import {
@@ -261,13 +262,13 @@ export function NightlyLbStatsTable({ rows }: { rows: NightlyLbScorecardRow[] })
                       >
                         <TableCell className="font-medium">
                           {player.playerId !== null ? (
-                            <Link
-                              href={`/players/${player.iplId?.replace(/^#/, "")}?game=lb`}
+                            <PlayerLink
+                              iplId={player.iplId ?? ""}
                               className="hover:underline"
                               onClick={(e) => e.stopPropagation()}
                             >
                               {player.callsign}
-                            </Link>
+                            </PlayerLink>
                           ) : (
                             player.callsign
                           )}

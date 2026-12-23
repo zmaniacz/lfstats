@@ -4,7 +4,7 @@
 "use client";
 
 import { Fragment, useCallback, useMemo, useState } from "react";
-import Link from "next/link";
+import { PlayerLink } from "@/components/filters/ViewFiltersProvider";
 import { useSearchParams } from "next/navigation";
 import { CircleAlert, TriangleAlert } from "lucide-react";
 import type { CompetitionTeamPlayerStat } from "@lfstats/db";
@@ -259,11 +259,8 @@ function PlayerName({ row }: { row: ComparisonRosterRow }) {
     return <span className="inline-flex items-center gap-1.5">{body}</span>;
   }
   return (
-    <Link
-      href={`/players/${row.iplId.replace(/^#/, "")}`}
-      className="hover:underline inline-flex items-center gap-1.5"
-    >
+    <PlayerLink iplId={row.iplId} className="hover:underline inline-flex items-center gap-1.5">
       {body}
-    </Link>
+    </PlayerLink>
   );
 }

@@ -53,9 +53,7 @@ export function StandingsHeader({
       <FilterBar
         basePath="/standings"
         mode="competition-only"
-        scope="competition"
-        activeCenterSlug={null}
-        activeCompetitionSlug={competitionSlug}
+        filters={ctx.filters}
         centers={ctx.centers}
         competitions={ctx.competitions}
       />

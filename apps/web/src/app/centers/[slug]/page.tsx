@@ -12,7 +12,6 @@ import {
   getCenterWinsByColor,
   getCenterMvpBoxPlot,
   getCenterMvpComponents,
-  type GameScopeFilter,
 } from "@lfstats/db";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { WinsByColorChart } from "@/components/centers/WinsByColorChart";
@@ -21,7 +20,9 @@ import { MvpComponentsChart } from "@/components/centers/MvpComponentsChart";
 import { FilterBar } from "@/components/filters/FilterBar";
 import { GameTypeToggle } from "@/components/filters/GameTypeToggle";
 import { LbCenterDetailContent } from "@/components/laserball/LbCenterDetailContent";
-import { resolveFilterContext, resolveGameType } from "@/lib/filter-context";
+import { resolveFilterContext, toGameScopeFilter } from "@/lib/filter-context";
+import type { FilterSearchParams } from "@/lib/filter-state";
+import { ViewFiltersProvider } from "@/components/filters/ViewFiltersProvider";
 
 const getCenter = cache(getCenterBySlug);
 
@@ -42,57 +43,36 @@ export default async function CenterDetailPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{
-    mvp?: string | string[];
-    scope?: string;
-    competition?: string;
-    from?: string;
-    to?: string;
-    game?: string;
-  }>;
+  searchParams: Promise<FilterSearchParams & { mvp?: string | string[] }>;
 }) {
   const { slug } = await params;
   const sp = await searchParams;
   const mvpModel = await resolveMvpModel(sp.mvp);
-  const gameType = await resolveGameType(sp.game);
 
   const centerDetail = await getCenter(slug);
   if (!centerDetail) notFound();
 
-  const ctx = await resolveFilterContext(sp, { gameType });
+  const ctx = await resolveFilterContext({ ...sp, center: undefined }, { page: "detail" });
+  const { gameType } = ctx.filters;
+  // Links off this page stay at this center.
+  const linkFilters =
+    ctx.filters.scope === "competition"
+      ? ctx.filters
+      : { ...ctx.filters, center: centerDetail.slug };
 
-  // Center is fixed to this page's center, so the scope filter never carries
-  // a centerId — every query below ANDs its own eq(game.centerId, id) instead.
-  const scopeFilter: GameScopeFilter =
-    ctx.scope === "competition"
-      ? ctx.competition
-        ? {
-            scope: "competition",
-            competitionId: ctx.competition.id,
-            format: ctx.competition.format,
-          }
-        : { scope: "competition" }
-      : {
-          scope: ctx.scope,
-          ...(ctx.dateFrom && { dateFrom: ctx.dateFrom }),
-          ...(ctx.dateTo && { dateTo: ctx.dateTo }),
-        };
+  // Center is fixed to this page's center (any ?center= is ignored), so the scope filter
+  // never carries a centerId — every query below ANDs its own eq(game.centerId, id) instead.
+  const scopeFilter = toGameScopeFilter(ctx);
 
   const filterBar = (
     <div className="flex items-center gap-3 flex-wrap">
-      <GameTypeToggle active={gameType} />
+      <GameTypeToggle filters={ctx.filters} />
       <FilterBar
         basePath={`/centers/${slug}`}
         mode="center-detail"
-        gameType={gameType}
-        scope={ctx.scope}
-        activeCenterSlug={null}
-        activeCompetitionSlug={ctx.competition?.slug ?? null}
-        activeDateFrom={ctx.dateFrom}
-        activeDateTo={ctx.dateTo}
+        filters={ctx.filters}
         centers={ctx.centers}
         competitions={ctx.competitions}
-        extras={{ game: gameType === "lb" ? "lb" : null }}
       />
     </div>
   );
@@ -118,7 +98,9 @@ export default async function CenterDetailPage({
           {header}
           {filterBar}
         </div>
-        <LbCenterDetailContent centerId={centerDetail.id} scopeFilter={scopeFilter} />
+        <ViewFiltersProvider filters={linkFilters}>
+          <LbCenterDetailContent centerId={centerDetail.id} scopeFilter={scopeFilter} />
+        </ViewFiltersProvider>
       </div>
     );
   }

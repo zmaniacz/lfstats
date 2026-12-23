@@ -5,12 +5,14 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { MvpModelNotice } from "@/components/mvp/MvpModelNotice";
 import { resolveMvpModel } from "@/lib/mvp-model";
-import Link from "next/link";
+import { CenterLink } from "@/components/filters/ViewFiltersProvider";
 import { getCenterList } from "@lfstats/db";
 import { FilterBar } from "@/components/filters/FilterBar";
 import { GameTypeToggle } from "@/components/filters/GameTypeToggle";
 import { LbCentersContent } from "@/components/laserball/LbCentersContent";
-import { resolveFilterContext, resolveGameType, toGameScopeFilter } from "@/lib/filter-context";
+import { filterKey, resolveFilterContext, toGameScopeFilter } from "@/lib/filter-context";
+import type { FilterSearchParams } from "@/lib/filter-state";
+import { HubFilters } from "@/components/filters/HubFilters";
 import { CentersContent } from "@/components/centers/CentersContent";
 import { CentersSkeleton } from "@/components/centers/CentersSkeleton";
 import {
@@ -27,89 +29,74 @@ export const metadata: Metadata = { title: "Centers" };
 export default async function CentersPage({
   searchParams,
 }: {
-  searchParams: Promise<{
-    mvp?: string | string[];
-    scope?: string;
-    center?: string;
-    competition?: string;
-    from?: string;
-    to?: string;
-    game?: string;
-  }>;
+  searchParams: Promise<
+    FilterSearchParams & {
+      mvp?: string | string[];
+    }
+  >;
 }) {
   const sp = await searchParams;
   const mvpModel = await resolveMvpModel(sp.mvp);
-  const gameType = await resolveGameType(sp.game);
-  const ctx = await resolveFilterContext(sp, { gameType });
+  const ctx = await resolveFilterContext(sp, { page: "hub" });
+  const { gameType } = ctx.filters;
   const scopeFilter = toGameScopeFilter(ctx);
 
   const centers = await getCenterList();
 
-  const contentKey = [
-    gameType,
-    ctx.scope,
-    ctx.center?.slug ?? null,
-    ctx.competition?.slug ?? null,
-    ctx.dateFrom,
-    ctx.dateTo,
-  ].join("|");
+  const contentKey = filterKey(ctx.filters);
 
   return (
-    <div className="p-6 space-y-8">
-      <div className="space-y-4">
-        <h1 className="text-2xl font-bold">Centers</h1>
-        <div className="flex items-center gap-3 flex-wrap">
-          <GameTypeToggle active={gameType} />
-          <FilterBar
-            basePath="/centers"
-            gameType={gameType}
-            scope={ctx.scope}
-            activeCenterSlug={ctx.center?.slug ?? null}
-            activeCompetitionSlug={ctx.competition?.slug ?? null}
-            activeDateFrom={ctx.dateFrom}
-            activeDateTo={ctx.dateTo}
-            centers={ctx.centers}
-            competitions={ctx.competitions}
-            extras={{ game: gameType === "lb" ? "lb" : null }}
-          />
+    <HubFilters ctx={ctx}>
+      <div className="p-6 space-y-8">
+        <div className="space-y-4">
+          <h1 className="text-2xl font-bold">Centers</h1>
+          <div className="flex items-center gap-3 flex-wrap">
+            <GameTypeToggle filters={ctx.filters} />
+            <FilterBar
+              basePath="/centers"
+              filters={ctx.filters}
+              centers={ctx.centers}
+              competitions={ctx.competitions}
+            />
+          </div>
         </div>
-      </div>
 
-      {gameType === "lb" ? (
-        <Suspense key={contentKey} fallback={<CentersSkeleton />}>
-          <LbCentersContent scopeFilter={scopeFilter} />
-        </Suspense>
-      ) : (
-        <>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Center</TableHead>
-                <TableHead className="text-right">Games</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {centers.map((c) => (
-                <TableRow key={c.id}>
-                  <TableCell>
-                    <Link href={`/centers/${c.slug}`} className="hover:underline font-medium">
-                      {c.name}
-                    </Link>
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {c.gameCount.toLocaleString("en-US")}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-
-          <MvpModelNotice model={mvpModel} />
-          <Suspense key={contentKey + mvpModel?.version} fallback={<CentersSkeleton />}>
-            <CentersContent scopeFilter={scopeFilter} mvpModel={mvpModel} />
+        {gameType === "lb" ? (
+          <Suspense key={contentKey} fallback={<CentersSkeleton />}>
+            <LbCentersContent scopeFilter={scopeFilter} />
           </Suspense>
-        </>
-      )}
-    </div>
+        ) : (
+          <>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Center</TableHead>
+                  <TableHead className="text-right">Games</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {centers.map((c) => (
+                  <TableRow key={c.id}>
+                    <TableCell>
+                      <CenterLink slug={c.slug} className="hover:underline font-medium">
+                        {c.name}
+                      </CenterLink>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {c.gameCount.toLocaleString("en-US")}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+
+            <MvpModelNotice model={mvpModel} />
+            <Suspense key={contentKey + mvpModel?.version} fallback={<CentersSkeleton />}>
+              <CentersContent scopeFilter={scopeFilter} mvpModel={mvpModel} />
+            </Suspense>
+          </>
+        )}
+      </div>
+    </HubFilters>
   );
 }

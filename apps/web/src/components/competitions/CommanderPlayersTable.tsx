@@ -26,7 +26,7 @@ import { useMinGames } from "@/components/players/MinGamesContext";
 import { STICKY_CALLSIGN_COL } from "@/lib/table-styles";
 import type { CompetitionCommanderPlayer } from "@lfstats/db";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
-import Link from "next/link";
+import { PlayerLink } from "@/components/filters/ViewFiltersProvider";
 import { useMemo, useState } from "react";
 
 const PAGE_SIZE = 10;
@@ -218,13 +218,12 @@ export function CommanderPlayersTable({ players }: { players: CompetitionCommand
           </TableHeader>
           <TableBody>
             {pageRows.map((p) => {
-              const iplIdForUrl = p.iplId.startsWith("#") ? p.iplId.slice(1) : p.iplId;
               return (
                 <TableRow key={p.playerId} className="group">
                   <TableCell className={`font-medium ${STICKY_CALLSIGN_COL}`}>
-                    <Link href={`/players/${iplIdForUrl}`} className="hover:underline">
+                    <PlayerLink iplId={p.iplId} className="hover:underline">
                       {p.callsign}
-                    </Link>
+                    </PlayerLink>
                   </TableCell>
                   <TableCell className="tabular-nums">
                     {formatWinRate(p.wins, p.totalGames)}

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2015 Russell Lewis
 
+import { ViewFiltersProvider } from "@/components/filters/ViewFiltersProvider";
+import { gameViewFilters } from "@/lib/filter-context";
 import type { Metadata } from "next";
 import { cache } from "react";
 import { auth } from "@/auth";
@@ -125,7 +127,11 @@ export default async function GameDetailPage({
   if (!game) {
     const pdfGame = await getPdfGame(slug);
     if (!pdfGame) notFound();
-    return <PdfGameDetail game={pdfGame} />;
+    return (
+      <ViewFiltersProvider filters={await gameViewFilters(pdfGame.id, "sm5")}>
+        <PdfGameDetail game={pdfGame} />
+      </ViewFiltersProvider>
+    );
   }
 
   const roles = session?.user.roles ?? [];
@@ -234,243 +240,249 @@ export default async function GameDetailPage({
   const parsedTime = typeof t === "string" ? Number(t) : Number.NaN;
   const highlightTime = Number.isFinite(parsedTime) && parsedTime >= 0 ? parsedTime : null;
 
+  const linkFilters = await gameViewFilters(game.id, "sm5");
+
   return (
-    <div className="p-6 space-y-8">
-      <div className="space-y-2">
-        <MvpModelNotice model={mvpModel} />
-        {game.competitionName && (
-          <p className="text-sm font-medium text-muted-foreground">{game.competitionName}</p>
-        )}
-        <div className="flex items-center gap-3">
-          <h1 className="text-2xl font-bold">
-            {matchAssignment
-              ? (() => {
-                  const t1 = displayTeams.find((t) => t.id === matchAssignment.team1GameTeamId);
-                  const t2 = displayTeams.find((t) => t.id === matchAssignment.team2GameTeamId);
-                  const t1Color = t1 ? getTeamColor(t1.colourEnum) : undefined;
-                  const t2Color = t2 ? getTeamColor(t2.colourEnum) : undefined;
-                  return (
-                    <>
-                      {matchAssignment.roundName} · Match {matchAssignment.matchNumber} · Game{" "}
-                      {matchAssignment.gameNumber} ·{" "}
-                      <span className={t1Color?.text}>{matchAssignment.team1Name}</span>
-                      {" vs "}
-                      <span className={t2Color?.text}>{matchAssignment.team2Name}</span>
-                    </>
-                  );
-                })()
-              : formatGameName(game.description, game.startTime)}
-          </h1>
-          {session?.user && (
-            <FavoriteButton
-              gameId={game.id}
-              isFavorited={favorited}
-              addAction={addFavoriteAction}
-              removeAction={removeFavoriteAction}
-            />
+    <ViewFiltersProvider filters={linkFilters}>
+      <div className="p-6 space-y-8">
+        <div className="space-y-2">
+          <MvpModelNotice model={mvpModel} />
+          {game.competitionName && (
+            <p className="text-sm font-medium text-muted-foreground">{game.competitionName}</p>
           )}
-        </div>
-        <p className="text-muted-foreground text-sm">
-          {game.centerName} · {formatDateTime(game.startTime)} · {formatMs(game.actualDuration)}
-        </p>
-        <p className="text-muted-foreground text-sm">
-          <a
-            href={getTdfArchiveUrl(game.tdfFilename)}
-            className="hover:underline"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {game.tdfFilename}
-          </a>
-        </p>
-        {game.outcome === "aborted" && <Badge variant="destructive">Aborted</Badge>}
-        {game.outcome === "replay" && <Badge variant="destructive">Replay</Badge>}
-        {game.exclude && <Badge variant="destructive">Excluded from Stats</Badge>}
-        {canDelete && <EditModeToggle editMode={editMode} />}
-        <div className="flex items-center gap-2 flex-wrap">
-          {canEdit && (
-            <>
-              <DeleteGameButton gameId={game.id} />
-              <ExcludeToggleButton
+          <div className="flex items-center gap-3">
+            <h1 className="text-2xl font-bold">
+              {matchAssignment
+                ? (() => {
+                    const t1 = displayTeams.find((t) => t.id === matchAssignment.team1GameTeamId);
+                    const t2 = displayTeams.find((t) => t.id === matchAssignment.team2GameTeamId);
+                    const t1Color = t1 ? getTeamColor(t1.colourEnum) : undefined;
+                    const t2Color = t2 ? getTeamColor(t2.colourEnum) : undefined;
+                    return (
+                      <>
+                        {matchAssignment.roundName} · Match {matchAssignment.matchNumber} · Game{" "}
+                        {matchAssignment.gameNumber} ·{" "}
+                        <span className={t1Color?.text}>{matchAssignment.team1Name}</span>
+                        {" vs "}
+                        <span className={t2Color?.text}>{matchAssignment.team2Name}</span>
+                      </>
+                    );
+                  })()
+                : formatGameName(game.description, game.startTime)}
+            </h1>
+            {session?.user && (
+              <FavoriteButton
                 gameId={game.id}
-                excluded={game.exclude}
-                action={toggleExcludeAction}
+                isFavorited={favorited}
+                addAction={addFavoriteAction}
+                removeAction={removeFavoriteAction}
               />
-              <MarkReplayButton
-                gameId={game.id}
-                isReplay={game.outcome === "replay"}
-                action={markGameAsReplayAction}
-              />
-              <MarkAbortedButton
-                gameId={game.id}
-                isAborted={game.outcome === "aborted"}
-                action={markGameAsAbortedAction}
-              />
-            </>
-          )}
-        </div>
-        {canEdit && (
-          <GameCompetitionManager
-            gameId={game.id}
-            gameTeams={displayTeams.map((t) => ({
-              id: t.id,
-              name: t.name,
-              colourEnum: t.colourEnum,
-            }))}
-            competitionId={game.competitionId}
-            competitionName={game.competitionName}
-            matchAssignment={matchAssignment}
-            availableCompetitions={availableCompetitions}
-            availableMatches={availableMatches}
-            addToCompetitionAction={addGameToCompetitionAction}
-            removeFromCompetitionAction={removeGameFromCompetitionAction}
-            assignToMatchAction={assignGameToMatchAction}
-            removeFromMatchAction={removeGameFromMatchAction}
-          />
-        )}
-        {gameNav && (
-          <div className="flex items-center gap-2">
-            {gameNav.prevSlug ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={`/games/${gameNav.prevSlug}`}>← Previous</Link>
-              </Button>
-            ) : (
-              <Button variant="outline" size="sm" disabled>
-                ← Previous
-              </Button>
-            )}
-            <span className="text-sm text-muted-foreground tabular-nums">
-              {gameNav.position} / {gameNav.total}
-            </span>
-            {gameNav.nextSlug ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={`/games/${gameNav.nextSlug}`}>Next →</Link>
-              </Button>
-            ) : (
-              <Button variant="outline" size="sm" disabled>
-                Next →
-              </Button>
             )}
           </div>
-        )}
-        {canEdit && (
-          <GameTagManager
-            gameId={game.id}
-            tags={game.tags}
-            availableTags={centerTags}
-            assignAction={assignTagAction}
-            removeAction={removeTagAction}
-          />
-        )}
-      </div>
-      {/* Keyed so following a highlight link from this page reopens the tabs at that moment. */}
-      <Tabs key={`${activeTab}:${highlightTime}`} defaultValue={activeTab}>
-        <TabsList>
-          <TabsTrigger value="scoreboard">Scoreboard</TabsTrigger>
-          <TabsTrigger value="momentum">Momentum</TabsTrigger>
-          <TabsTrigger value="replay">Replay</TabsTrigger>
-          {showVideosTab && <TabsTrigger value="videos">Videos</TabsTrigger>}
-        </TabsList>
-        <TabsContent value="scoreboard" className="mt-6">
-          <>
-            {shownHighlights.length > 0 && (
-              <div className="mb-6">
-                <GameHighlightsCard slug={slug} highlights={shownHighlights} />
-              </div>
+          <p className="text-muted-foreground text-sm">
+            {game.centerName} · {formatDateTime(game.startTime)} · {formatMs(game.actualDuration)}
+          </p>
+          <p className="text-muted-foreground text-sm">
+            <a
+              href={getTdfArchiveUrl(game.tdfFilename)}
+              className="hover:underline"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {game.tdfFilename}
+            </a>
+          </p>
+          {game.outcome === "aborted" && <Badge variant="destructive">Aborted</Badge>}
+          {game.outcome === "replay" && <Badge variant="destructive">Replay</Badge>}
+          {game.exclude && <Badge variant="destructive">Excluded from Stats</Badge>}
+          {canDelete && <EditModeToggle editMode={editMode} />}
+          <div className="flex items-center gap-2 flex-wrap">
+            {canEdit && (
+              <>
+                <DeleteGameButton gameId={game.id} />
+                <ExcludeToggleButton
+                  gameId={game.id}
+                  excluded={game.exclude}
+                  action={toggleExcludeAction}
+                />
+                <MarkReplayButton
+                  gameId={game.id}
+                  isReplay={game.outcome === "replay"}
+                  action={markGameAsReplayAction}
+                />
+                <MarkAbortedButton
+                  gameId={game.id}
+                  isAborted={game.outcome === "aborted"}
+                  action={markGameAsAbortedAction}
+                />
+              </>
             )}
-            {displayTeams.map((team) => {
-              const color = getTeamColor(team.colourEnum);
-              const baseScore = team.score ?? 0;
-              const elimBonus = team.eliminationBonus ?? 0;
-              const penaltyScore = team.penaltyScore ?? 0;
-              const totalScore = baseScore + elimBonus;
-
-              return (
-                <section key={team.id} className="space-y-0">
-                  <div
-                    className={`flex items-center justify-between px-4 py-2 border-l-4 ${color?.border ?? "border-border"} bg-muted/40 rounded-tr-md`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className={`font-bold text-lg ${color?.text ?? ""}`}>{team.name}</span>
-                      {team.result === "win" && <Badge variant="default">Win</Badge>}
-                      {team.result === "loss" && <Badge variant="secondary">Loss</Badge>}
-                      {team.eliminated && (
-                        <Badge variant="destructive" className="text-xs px-1 py-0">
-                          ELIMINATED
-                        </Badge>
-                      )}
-                      {team.result === "draw" && <Badge variant="secondary">Draw</Badge>}
-                    </div>
-                    <span className="tabular-nums font-semibold">
-                      {formatScore(totalScore + penaltyScore)}
-                      {elimBonus > 0 && (
-                        <span className="text-muted-foreground font-normal ml-1">
-                          ({formatScore(elimBonus)})
-                        </span>
-                      )}
-                      {penaltyScore < 0 && (
-                        <span className="text-destructive font-normal ml-1">
-                          ({formatScore(penaltyScore)} pen)
-                        </span>
-                      )}
-                    </span>
-                  </div>
-
-                  {(canEdit || (teamPenaltiesByTeam.get(team.id)?.length ?? 0) > 0) && (
-                    <div className="px-4 py-2 border-l-4 border-transparent">
-                      <TeamPenaltyManager
-                        gameId={game.id}
-                        gameTeamId={team.id}
-                        penalties={teamPenaltiesByTeam.get(team.id) ?? []}
-                        canEdit={canEdit}
-                        actions={teamPenaltyActions}
-                      />
-                    </div>
-                  )}
-
-                  <TeamStatsTable
-                    team={team}
-                    gameId={game.id}
-                    gameStartTime={game.startTime}
-                    gameDuration={game.actualDuration}
-                    penaltiesByScorecard={penaltiesByScorecard}
-                    canEdit={canEdit}
-                    penaltyActions={penaltyActions}
-                    mercenaryAction={mercenaryAction}
-                  />
-                </section>
-              );
-            })}
-          </>
-        </TabsContent>
-        <TabsContent value="momentum" className="mt-6">
-          <GameMomentumTab
-            gameId={game.id}
-            teamNames={new Map(displayTeams.map((t) => [t.id, t.name]))}
-          />
-        </TabsContent>
-        <TabsContent value="replay" className="mt-6">
-          <ReplayTab
-            gameId={game.id}
-            duration={game.actualDuration}
-            highlightTime={highlightTime}
-            highlights={highlights}
-          />
-        </TabsContent>
-        {showVideosTab && (
-          <TabsContent value="videos" className="mt-6">
-            <VideoManager
+          </div>
+          {canEdit && (
+            <GameCompetitionManager
               gameId={game.id}
-              videos={videos}
-              roster={videoRoster}
-              canEdit={canEdit}
-              addAction={addGameVideoAction}
-              removeAction={removeGameVideoAction}
-              updateAction={updateGameVideoAction}
+              gameTeams={displayTeams.map((t) => ({
+                id: t.id,
+                name: t.name,
+                colourEnum: t.colourEnum,
+              }))}
+              competitionId={game.competitionId}
+              competitionName={game.competitionName}
+              matchAssignment={matchAssignment}
+              availableCompetitions={availableCompetitions}
+              availableMatches={availableMatches}
+              addToCompetitionAction={addGameToCompetitionAction}
+              removeFromCompetitionAction={removeGameFromCompetitionAction}
+              assignToMatchAction={assignGameToMatchAction}
+              removeFromMatchAction={removeGameFromMatchAction}
+            />
+          )}
+          {gameNav && (
+            <div className="flex items-center gap-2">
+              {gameNav.prevSlug ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link href={`/games/${gameNav.prevSlug}`}>← Previous</Link>
+                </Button>
+              ) : (
+                <Button variant="outline" size="sm" disabled>
+                  ← Previous
+                </Button>
+              )}
+              <span className="text-sm text-muted-foreground tabular-nums">
+                {gameNav.position} / {gameNav.total}
+              </span>
+              {gameNav.nextSlug ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link href={`/games/${gameNav.nextSlug}`}>Next →</Link>
+                </Button>
+              ) : (
+                <Button variant="outline" size="sm" disabled>
+                  Next →
+                </Button>
+              )}
+            </div>
+          )}
+          {canEdit && (
+            <GameTagManager
+              gameId={game.id}
+              tags={game.tags}
+              availableTags={centerTags}
+              assignAction={assignTagAction}
+              removeAction={removeTagAction}
+            />
+          )}
+        </div>
+        {/* Keyed so following a highlight link from this page reopens the tabs at that moment. */}
+        <Tabs key={`${activeTab}:${highlightTime}`} defaultValue={activeTab}>
+          <TabsList>
+            <TabsTrigger value="scoreboard">Scoreboard</TabsTrigger>
+            <TabsTrigger value="momentum">Momentum</TabsTrigger>
+            <TabsTrigger value="replay">Replay</TabsTrigger>
+            {showVideosTab && <TabsTrigger value="videos">Videos</TabsTrigger>}
+          </TabsList>
+          <TabsContent value="scoreboard" className="mt-6">
+            <>
+              {shownHighlights.length > 0 && (
+                <div className="mb-6">
+                  <GameHighlightsCard slug={slug} highlights={shownHighlights} />
+                </div>
+              )}
+              {displayTeams.map((team) => {
+                const color = getTeamColor(team.colourEnum);
+                const baseScore = team.score ?? 0;
+                const elimBonus = team.eliminationBonus ?? 0;
+                const penaltyScore = team.penaltyScore ?? 0;
+                const totalScore = baseScore + elimBonus;
+
+                return (
+                  <section key={team.id} className="space-y-0">
+                    <div
+                      className={`flex items-center justify-between px-4 py-2 border-l-4 ${color?.border ?? "border-border"} bg-muted/40 rounded-tr-md`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className={`font-bold text-lg ${color?.text ?? ""}`}>
+                          {team.name}
+                        </span>
+                        {team.result === "win" && <Badge variant="default">Win</Badge>}
+                        {team.result === "loss" && <Badge variant="secondary">Loss</Badge>}
+                        {team.eliminated && (
+                          <Badge variant="destructive" className="text-xs px-1 py-0">
+                            ELIMINATED
+                          </Badge>
+                        )}
+                        {team.result === "draw" && <Badge variant="secondary">Draw</Badge>}
+                      </div>
+                      <span className="tabular-nums font-semibold">
+                        {formatScore(totalScore + penaltyScore)}
+                        {elimBonus > 0 && (
+                          <span className="text-muted-foreground font-normal ml-1">
+                            ({formatScore(elimBonus)})
+                          </span>
+                        )}
+                        {penaltyScore < 0 && (
+                          <span className="text-destructive font-normal ml-1">
+                            ({formatScore(penaltyScore)} pen)
+                          </span>
+                        )}
+                      </span>
+                    </div>
+
+                    {(canEdit || (teamPenaltiesByTeam.get(team.id)?.length ?? 0) > 0) && (
+                      <div className="px-4 py-2 border-l-4 border-transparent">
+                        <TeamPenaltyManager
+                          gameId={game.id}
+                          gameTeamId={team.id}
+                          penalties={teamPenaltiesByTeam.get(team.id) ?? []}
+                          canEdit={canEdit}
+                          actions={teamPenaltyActions}
+                        />
+                      </div>
+                    )}
+
+                    <TeamStatsTable
+                      team={team}
+                      gameId={game.id}
+                      gameStartTime={game.startTime}
+                      gameDuration={game.actualDuration}
+                      penaltiesByScorecard={penaltiesByScorecard}
+                      canEdit={canEdit}
+                      penaltyActions={penaltyActions}
+                      mercenaryAction={mercenaryAction}
+                    />
+                  </section>
+                );
+              })}
+            </>
+          </TabsContent>
+          <TabsContent value="momentum" className="mt-6">
+            <GameMomentumTab
+              gameId={game.id}
+              teamNames={new Map(displayTeams.map((t) => [t.id, t.name]))}
             />
           </TabsContent>
-        )}
-      </Tabs>
-    </div>
+          <TabsContent value="replay" className="mt-6">
+            <ReplayTab
+              gameId={game.id}
+              duration={game.actualDuration}
+              highlightTime={highlightTime}
+              highlights={highlights}
+            />
+          </TabsContent>
+          {showVideosTab && (
+            <TabsContent value="videos" className="mt-6">
+              <VideoManager
+                gameId={game.id}
+                videos={videos}
+                roster={videoRoster}
+                canEdit={canEdit}
+                addAction={addGameVideoAction}
+                removeAction={removeGameVideoAction}
+                updateAction={updateGameVideoAction}
+              />
+            </TabsContent>
+          )}
+        </Tabs>
+      </div>
+    </ViewFiltersProvider>
   );
 }
