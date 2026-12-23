@@ -20,6 +20,10 @@ import {
   PositionRadarChart,
   type PositionRadarPoint,
 } from "@/components/charts/PositionRadarChart";
+import {
+  GamesByPositionChart,
+  type GamesByPositionItem,
+} from "@/components/charts/GamesByPositionChart";
 import { MvpBoxPlotChart } from "@/components/charts/MvpBoxPlotChart";
 import { PlayerStatLineChart } from "@/components/charts/PlayerStatLineChart";
 import { PlayerTabs } from "@/components/players/PlayerTabs";
@@ -84,6 +88,11 @@ export async function PlayerDetailContent({
     globalAvg: globalScoreByPosition.get(pos) ?? 0,
   }));
 
+  const gamesByPosition: GamesByPositionItem[] = [1, 2, 3, 4, 5].map((pos) => ({
+    position: pos,
+    games: playerGames.filter((g) => g.position === pos).length,
+  }));
+
   const mvpSeries = buildStatSeries(playerGames, "mvpPoints");
   const scoreSeries = buildStatSeries(playerGames, "score");
   const accuracySeries = buildStatSeries(playerGames, "accuracy");
@@ -93,97 +102,96 @@ export async function PlayerDetailContent({
   return (
     <PlayerTabs
       chartsContent={
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <Card>
-              <CardHeader>
-                <CardTitle>Wins by Team Color</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <PlayerWinsByColorChart data={gameResults} />
-              </CardContent>
-            </Card>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>Wins by Team Color</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <PlayerWinsByColorChart data={gameResults} />
+            </CardContent>
+          </Card>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Average MVP by Position</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <PositionRadarChart data={mvpRadarData} />
-              </CardContent>
-            </Card>
-          </div>
+          <Card>
+            <CardHeader>
+              <CardTitle>Games by Position</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <GamesByPositionChart data={gamesByPosition} />
+            </CardContent>
+          </Card>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <Card>
-              <CardHeader>
-                <CardTitle>MVP Distribution by Position</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <MvpBoxPlotChart data={playerBoxPlot} />
-              </CardContent>
-            </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>Average MVP by Position</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <PositionRadarChart data={mvpRadarData} />
+            </CardContent>
+          </Card>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Average Score by Position</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <PositionRadarChart data={scoreRadarData} />
-              </CardContent>
-            </Card>
-          </div>
+          <Card>
+            <CardHeader>
+              <CardTitle>Average Score by Position</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <PositionRadarChart data={scoreRadarData} />
+            </CardContent>
+          </Card>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <Card>
-              <CardHeader>
-                <CardTitle>MVP by Game</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <PlayerStatLineChart data={mvpSeries} format="mvp" />
-              </CardContent>
-            </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>MVP Distribution by Position</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <MvpBoxPlotChart data={playerBoxPlot} />
+            </CardContent>
+          </Card>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Score by Game</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <PlayerStatLineChart data={scoreSeries} format="score" />
-              </CardContent>
-            </Card>
-          </div>
+          <Card>
+            <CardHeader>
+              <CardTitle>MVP by Game</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <PlayerStatLineChart data={mvpSeries} format="mvp" />
+            </CardContent>
+          </Card>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <Card>
-              <CardHeader>
-                <CardTitle>Accuracy by Game</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <PlayerStatLineChart data={accuracySeries} format="pct" />
-              </CardContent>
-            </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>Score by Game</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <PlayerStatLineChart data={scoreSeries} format="score" />
+            </CardContent>
+          </Card>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Hit Diff by Game</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <PlayerStatLineChart data={hitDiffSeries} format="hitDiff" />
-              </CardContent>
-            </Card>
-          </div>
+          <Card>
+            <CardHeader>
+              <CardTitle>Accuracy by Game</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <PlayerStatLineChart data={accuracySeries} format="pct" />
+            </CardContent>
+          </Card>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <Card>
-              <CardHeader>
-                <CardTitle>Medic Hits by Game</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <PlayerStatLineChart data={medicHitsSeries} format="score" />
-              </CardContent>
-            </Card>
-          </div>
+          <Card>
+            <CardHeader>
+              <CardTitle>Hit Diff by Game</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <PlayerStatLineChart data={hitDiffSeries} format="hitDiff" />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Medic Hits by Game</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <PlayerStatLineChart data={medicHitsSeries} format="score" />
+            </CardContent>
+          </Card>
         </div>
       }
       gamesContent={<PlayerGamesTable games={gameLog} />}
