@@ -17,23 +17,25 @@ Never fetch from the database client-side.
 
 ```
 app/
-  (routes)/
-    games/[id]/
-      page.tsx          ← server component, fetches data
-      loading.tsx       ← skeleton that mirrors the layout
-    players/[iplId]/
-      page.tsx
-    ...
+  games/[slug]/
+    page.tsx            ← server component, fetches data
+    loading.tsx         ← skeleton that mirrors the layout
+    actions.ts          ← server actions for this page
+  players/[iplId]/
+    page.tsx
+  laserball/            ← Laserball counterparts
+  admin/
+  ...
 components/
-  games/                ← game-scoped components
+  games/                ← game-scoped components, including the scorecard tables
   players/              ← player-scoped components
-  scorecards/           ← scorecard table, cards, stat rows
+  laserball/            ← Laserball components
   ui/                   ← shadcn primitives (don't edit these)
 lib/
   format.ts             ← all formatting helpers (see below)
   positions.ts          ← position integer → metadata
   team-colors.ts        ← colour_enum → display values
-packages/db/
+packages/db/src/
   queries/              ← all DB query functions live here, not inline
 ```
 
@@ -88,11 +90,7 @@ fixed per game and determine which stats are meaningful.
 
 ## shadcn/ui Usage
 
-Load the shadcn skill before any UI work:
-
-```
-npx skills add https://github.com/shadcn/ui --skill shadcn
-```
+Load the `shadcn` skill before any UI work. It is committed in the repo root's `.claude/skills/shadcn`.
 
 The skill handles component docs, correct imports, variants, and CLI. App-specific conventions
 on top of that:
@@ -111,10 +109,10 @@ on top of that:
 
 ## Database Query Conventions
 
-All query functions live in `packages/db/queries/`. Import from there — no inline Drizzle
+All query functions live in `packages/db/src/queries/`. Import from there — no inline Drizzle
 calls inside `app/` or `components/`.
 
-Query file naming mirrors the domain: `games.ts`, `players.ts`, `scorecards.ts`.
+Query file naming mirrors the domain: `games.ts`, `players.ts`, `penalties.ts`.
 
 Queries return typed objects using Drizzle's inferred types (`typeof table.$inferSelect`).
 Never cast query results with `as`.
@@ -129,7 +127,10 @@ A **Scorecard** is one player's performance in one game. `player_id` is null for
 players (no iplId). Always handle this — guests appear in game views but have no profile page.
 Never link to a player profile without checking `player_id` is non-null.
 
-**Game outcome enum**: `'score'` | `'elimination'` | `'draw'`. An eliminated team always
+**Game outcome enum**: `'score'` | `'elimination'` | `'draw'` | `'aborted'` | `'forfeit'` |
+`'replay'`. The last three are not normal results: `aborted` did not complete, `forfeit` was
+recorded by an admin, and `replay` was superseded by a replayed game. Handle all six, and see
+docs/Core_Schema.md for their meanings. An eliminated team always
 loses even if their score is higher. Never determine the winner from score alone — check
 `GameTeam.result` or `GameTeam.eliminated`.
 
@@ -353,7 +354,7 @@ above them (rankings, favorites) they link bare, i.e. to every game.
 ## What Not to Build
 
 - **No ingestion UI** — ingestion is `apps/chomper`, triggered by S3 events, not the web app
-- **No inline queries** — always add query logic to `packages/db/queries/` first, then import
+- **No inline queries** — always add query logic to `packages/db/src/queries/` first, then import
 - **No manual `components/ui/` files** — use `npx shadcn@latest add <component>`
 - **No stat computation at render time** — all derived stats are pre-calculated at ingest;
   display them, don't recompute them

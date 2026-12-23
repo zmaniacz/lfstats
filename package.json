@@ -18,7 +18,7 @@
       "prettier --write"
     ],
     "*.{ts,tsx,js,jsx,mjs,cjs}": [
-      "oxlint --fix"
+      "oxlint --fix --no-error-on-unmatched-pattern"
     ]
   },
   "devDependencies": {

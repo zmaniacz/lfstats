@@ -110,7 +110,7 @@ conventions so the codebase stays consistent:
   narrow types explicitly, especially when parsing raw TDF fields.
 - **Shared types live in `src/types.ts`.** Do not define shared interfaces inline
   in individual files; import them.
-- **Database queries live in `packages/db/queries/chomper.ts`** as named exports.
+- **Database queries live in `packages/db/src/queries/chomper.ts`** as named exports.
   No inline SQL and no Drizzle calls inside `apps/chomper`. The db package is the
   single source of query logic.
 - **Use Drizzle's inferred types** (`typeof table.$inferInsert` /

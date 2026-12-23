@@ -4,6 +4,7 @@
       "Bash(python -c ' *)",
       "Bash(pnpm --filter chomper run ingest *)",
       "Bash(node -e ' *)"
-    ]
+    ],
+    "deny": ["Read(.env)", "Read(.env.*)"]
   }
 }

@@ -40,6 +40,7 @@ The specs live in /docs — see [docs/README.md](docs/README.md) for the full in
 - Legacy_Migration_TDF_Events.md — the completed (closed) migration of TDF-based legacy events
 - Legacy_Migration_PDF_Games.md — pre-TDF games from PDF scorecards: sm5_pdf_* tables, synthetic players
 - Legacy_Migration_PDF_Events.md — the completed (closed) rebuild of PDF-era competitive events
+- MVP2027_Proposal.md — draft proposal for the next MVP formula
 - Player_Rating.md — the global player ranking: model, why MVP is excluded, schema, recompute
 - SM5-penalty-definitions.md — penalty types and their default score/MVP impact
 
@@ -61,8 +62,10 @@ The specs live in /docs — see [docs/README.md](docs/README.md) for the full in
 
 ## Skills
 
-- shadcn/ui — `npx skills add https://github.com/shadcn/ui --skill shadcn`
-- Load this skill before any UI work in apps/web.
+- `shadcn` — committed in `.claude/skills/shadcn`, so there is nothing to install. Load it before any
+  UI work in apps/web.
+- Run its CLI commands with `-c apps/web`; from the repo root they stop with a `monorepo_root` error.
+- Update it from the repo root with `npx skills update shadcn --project`. Don't hand-edit the files.
 
 ## Database Conventions
 
@@ -79,7 +82,8 @@ Every `.ts` and `.tsx` file must begin with these two lines:
 // Copyright (C) 2015 Russell Lewis
 ```
 
-Always insert this header when creating a new `.ts` or `.tsx` file.
+Always insert this header when creating a new `.ts` or `.tsx` file. Generated shadcn primitives in
+`apps/web/src/components/ui/` and vendored skills in `.claude/skills/` are exempt.
 
 ## Commands
 

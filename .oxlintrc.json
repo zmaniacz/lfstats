@@ -20,7 +20,8 @@
     "bulk-ingest-results*.json",
     "packages/db/drizzle/**",
     "packages/db/migrations/**",
-    "apps/web/src/components/ui/**"
+    "apps/web/src/components/ui/**",
+    ".claude/skills/**"
   ],
   "rules": {
     // `const { omitted, ...rest } = obj` is the idiomatic way to drop a key —

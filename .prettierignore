@@ -67,3 +67,7 @@ coverage/
 # Drizzle ORM generated artifacts
 packages/db/drizzle/
 packages/db/migrations/
+
+# Vendored agent skills (installed with `npx skills`, not ours to format)
+.claude/skills/
+skills-lock.json
