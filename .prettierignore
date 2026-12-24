@@ -71,3 +71,6 @@ packages/db/migrations/
 # Vendored agent skills (installed with `npx skills`, not ours to format)
 .claude/skills/
 skills-lock.json
+
+# shadcn primitives — kept in upstream formatting so `shadcn add --diff` stays readable
+apps/web/src/components/ui/
