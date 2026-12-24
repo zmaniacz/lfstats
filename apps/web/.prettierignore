@@ -1,0 +1,3 @@
+# `pnpm format` runs from this directory, where the root .prettierignore is not read.
+# shadcn primitives — kept in upstream formatting so `shadcn add --diff` stays readable
+src/components/ui/
