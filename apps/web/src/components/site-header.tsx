@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useSidebar } from "@/components/ui/sidebar";
 import { SidebarIcon } from "@phosphor-icons/react";
+import { ChristmasLights } from "./christmas-lights";
 import { ModeToggle } from "./mode-toggle";
 
 export function SiteHeader() {
@@ -37,6 +38,7 @@ export function SiteHeader() {
         </Breadcrumb>
         <ModeToggle />
       </div>
+      <ChristmasLights />
     </header>
   );
 }
