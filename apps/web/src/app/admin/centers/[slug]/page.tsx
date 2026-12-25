@@ -5,8 +5,11 @@ import type { Metadata } from "next";
 import { cache } from "react";
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { getCenterBySlug } from "@lfstats/db";
+import { getCenterBySlug, getDiscordWebhookStatus } from "@lfstats/db";
+import { auth } from "@/auth";
 import { CenterEditForm } from "@/components/admin/CenterEditForm";
+import { DiscordWebhookCard } from "@/components/admin/DiscordWebhookCard";
+import { canManageCenter } from "@/lib/auth-guards";
 import { updateCenterAction } from "../actions";
 
 const getCenter = cache(getCenterBySlug);
@@ -28,6 +31,11 @@ export default async function CenterEditPage({ params }: { params: Promise<{ slu
   const centerRow = await getCenter(slug);
   if (!centerRow) notFound();
 
+  const session = await auth();
+  const canManage = canManageCenter(session?.user?.roles, centerRow.id);
+  const owner = { type: "center", id: centerRow.id } as const;
+  const webhook = canManage ? await getDiscordWebhookStatus(owner) : null;
+
   return (
     <div className="space-y-4">
       <div>
@@ -38,6 +46,13 @@ export default async function CenterEditPage({ params }: { params: Promise<{ slu
         <p className="text-sm text-muted-foreground">Slug: {centerRow.slug}</p>
       </div>
       <CenterEditForm center={centerRow} updateAction={updateCenterAction} />
+      {canManage && (
+        <DiscordWebhookCard
+          owner={owner}
+          status={webhook}
+          description="Posts every game played at this center to a Discord channel, as it is uploaded."
+        />
+      )}
     </div>
   );
 }

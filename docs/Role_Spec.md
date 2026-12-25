@@ -56,19 +56,20 @@ center: it uploads with the same limits as an `uploader` at that center.
 
 ## Permissions Matrix
 
-| Action                                    | superAdmin | admin          | centerAdmin         | uploader |
-| ----------------------------------------- | ---------- | -------------- | ------------------- | -------- |
-| Access `/upload`                          | ✓          | ✓              | ✓                   | ✓        |
-| Access `/admin`                           | ✓          | ✓              | ✓                   | ✗        |
-| Edit games/competitions/tags (any center) | ✓          | ✓              | own center only     | ✗        |
-| Grant `superAdmin`                        | ✓          | ✗              | ✗                   | ✗        |
-| Grant `admin`                             | ✓          | ✗              | ✗                   | ✗        |
-| Grant `centerAdmin`                       | ✓          | ✓ (any center) | ✗                   | ✗        |
-| Grant `uploader`                          | ✓          | ✓ (any center) | ✓ (own center only) | ✗        |
-| Revoke `superAdmin` / `admin`             | ✓          | ✗              | ✗                   | ✗        |
-| Revoke `centerAdmin`                      | ✓          | ✓              | ✗                   | ✗        |
-| Revoke `uploader`                         | ✓          | ✓ (any center) | ✓ (own center only) | ✗        |
-| View user admin panel                     | ✓          | ✓              | ✓ (filtered)        | ✗        |
+| Action                                        | superAdmin | admin          | centerAdmin         | uploader |
+| --------------------------------------------- | ---------- | -------------- | ------------------- | -------- |
+| Access `/upload`                              | ✓          | ✓              | ✓                   | ✓        |
+| Access `/admin`                               | ✓          | ✓              | ✓                   | ✗        |
+| Edit games/competitions/tags (any center)     | ✓          | ✓              | own center only     | ✗        |
+| Set a center or competition's Discord webhook | ✓          | ✓              | own center only     | ✗        |
+| Grant `superAdmin`                            | ✓          | ✗              | ✗                   | ✗        |
+| Grant `admin`                                 | ✓          | ✗              | ✗                   | ✗        |
+| Grant `centerAdmin`                           | ✓          | ✓ (any center) | ✗                   | ✗        |
+| Grant `uploader`                              | ✓          | ✓ (any center) | ✓ (own center only) | ✗        |
+| Revoke `superAdmin` / `admin`                 | ✓          | ✗              | ✗                   | ✗        |
+| Revoke `centerAdmin`                          | ✓          | ✓              | ✗                   | ✗        |
+| Revoke `uploader`                             | ✓          | ✓ (any center) | ✓ (own center only) | ✗        |
+| View user admin panel                         | ✓          | ✓              | ✓ (filtered)        | ✗        |
 
 ---
 

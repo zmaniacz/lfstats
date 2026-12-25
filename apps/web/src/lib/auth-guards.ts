@@ -11,6 +11,19 @@ export function isSuperAdmin(roles: Role[] | undefined): boolean {
 }
 
 /**
+ * superAdmin and admin manage every center, a centerAdmin only their own. A null center (a
+ * competition with no host) is left to the first two.
+ */
+export function canManageCenter(roles: Role[] | undefined, centerId: string | null): boolean {
+  return (roles ?? []).some(
+    (r) =>
+      r.role === "superAdmin" ||
+      r.role === "admin" ||
+      (r.role === "centerAdmin" && centerId !== null && r.centerId === centerId),
+  );
+}
+
+/**
  * Throws unless the caller is a superAdmin.
  *
  * Use for anything stricter than the /admin route group as a whole. Both
