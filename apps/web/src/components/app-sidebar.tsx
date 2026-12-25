@@ -157,7 +157,8 @@ export function AppSidebar({
       }}
       {...props}
     >
-      <SidebarHeader>
+      {/* Clears the Christmas lights hanging over it while they are up. */}
+      <SidebarHeader className="in-[:has([data-christmas-lights])]:pt-7">
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild>
