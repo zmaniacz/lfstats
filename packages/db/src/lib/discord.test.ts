@@ -196,6 +196,7 @@ const socialGame: DiscordGameInput = {
     { name: "Fire Team", colourEnum: 11, score: 50000, result: "loss" },
     { name: "Ice Team", colourEnum: 12, score: 40000, result: "win" },
   ],
+  topGuns: [],
 };
 
 test("a game outside a match lists the winner first, by result", () => {
@@ -210,6 +211,32 @@ test("a game outside a match lists the winner first, by result", () => {
         "🔥 Fire Team: **50,000**\n" +
         "-# Loveland · Nov 2",
     ],
+  );
+});
+
+test("top guns follow the scores, in their team's colour", () => {
+  const topGuns = [
+    { callsign: "Ice_Man", position: 2, colourEnum: 12, value: 24.082 },
+    { callsign: "Maverick", position: 1, colourEnum: 11, value: 17.7 },
+  ];
+  const { blocks } = card(discordGameMessage({ ...socialGame, topGuns }));
+  assert.ok(!blocks[0].text.includes("Loveland"));
+  assert.equal(
+    blocks[1].text,
+    "**Top Guns**\n" +
+      "🧊 **Ice\\_Man** · Heavy · 24.08 MVP\n" +
+      "🔥 **Maverick** · Commander · 17.70 MVP\n" +
+      "-# Loveland · Nov 2",
+  );
+
+  const scorers = [
+    { callsign: "Goose", position: null, colourEnum: 11, value: 4 },
+    { callsign: "Iceman", position: null, colourEnum: 12, value: 1 },
+  ];
+  const laserball = discordGameMessage({ ...socialGame, gameType: "lb", topGuns: scorers });
+  assert.match(
+    card(laserball).blocks[1].text,
+    /^\*\*Top Guns\*\*\n🔥 \*\*Goose\*\* · 4 goals\n🧊 \*\*Iceman\*\* · 1 goal\n/,
   );
 });
 

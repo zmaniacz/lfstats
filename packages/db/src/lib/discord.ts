@@ -261,6 +261,14 @@ export function discordMatchMessage(input: DiscordMatchInput): DiscordMessage {
   );
 }
 
+const POSITION_NAMES: Readonly<Record<number, string>> = {
+  1: "Commander",
+  2: "Heavy",
+  3: "Scout",
+  4: "Ammo",
+  5: "Medic",
+};
+
 export type DiscordGameInput = {
   siteUrl: string;
   gameType: "sm5" | "lb";
@@ -277,6 +285,15 @@ export type DiscordGameInput = {
     /** Includes the elimination bonus and penalties, like every score on the site. */
     score: number | null;
     result: "win" | "loss" | "draw" | null;
+  }[];
+  /** Best first, by MVP or by goals in Laserball. Empty unless it is a social game. */
+  topGuns: {
+    callsign: string;
+    colourEnum: number;
+    /** Null in Laserball, which has no positions. */
+    position: number | null;
+    /** MVP points, or goals in Laserball. */
+    value: number;
   }[];
 };
 
@@ -299,6 +316,16 @@ export function discordGameMessage(input: DiscordGameInput): DiscordMessage {
 
   const title = `${isLb ? "Laserball" : "SM5"} - Game @ ${input.startTime}`;
   const gameUrl = `${siteUrl}${isLb ? "/laserball/games" : "/games"}/${input.gameSlug}`;
+  const footer = `-# ${plain(input.centerName)} · ${input.startDate}`;
+  const topGuns = input.topGuns.map((p) =>
+    [
+      `${teamStyle(p.colourEnum).emoji} **${plain(p.callsign)}**`,
+      p.position === null ? null : POSITION_NAMES[p.position],
+      isLb ? `${p.value} goal${p.value === 1 ? "" : "s"}` : `${p.value.toFixed(2)} MVP`,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  );
   return discordMessage(siteUrl, teamStyle(winner?.colourEnum).hex, [
     textBlock([
       input.competitionName ? `-# ${plain(input.competitionName)}` : null,
@@ -308,8 +335,9 @@ export function discordGameMessage(input: DiscordGameInput): DiscordMessage {
         const unit = isLb ? (t.score === 1 ? " goal" : " goals") : "";
         return `${teamStyle(t.colourEnum).emoji} ${plain(t.name)}: **${formatScore(t.score)}**${unit}`;
       }),
-      `-# ${plain(input.centerName)} · ${input.startDate}`,
+      topGuns.length === 0 ? footer : null,
     ]),
+    ...(topGuns.length > 0 ? [SEPARATOR, textBlock(["**Top Guns**", ...topGuns, footer])] : []),
   ]);
 }
 

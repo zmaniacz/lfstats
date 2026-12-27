@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2015 Russell Lewis
 
-import { and, asc, eq, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, or, sql } from "drizzle-orm";
 import { db } from "../client";
 import {
   ingestedGameTargets,
@@ -16,8 +16,10 @@ import {
   discordWebhook,
   game,
   lbGameTeam,
+  lbScorecard,
   notificationOutbox,
   sm5GameTeam,
+  sm5Scorecard,
 } from "../schema";
 import { hasMatchStructure } from "./admin";
 
@@ -124,6 +126,48 @@ export type DiscordGamePost = {
   match: { competitionId: string; matchId: string } | null;
 };
 
+const TOP_GUNS = 3;
+
+/** The best players of a game, by MVP or by goals in Laserball, where only scorers count. */
+async function getTopGuns(gameId: string, isLb: boolean): Promise<DiscordGameInput["topGuns"]> {
+  if (isLb) {
+    return db
+      .select({
+        callsign: lbScorecard.callsign,
+        colourEnum: lbGameTeam.colourEnum,
+        position: sql<null>`null`,
+        value: lbScorecard.goals,
+      })
+      .from(lbScorecard)
+      .innerJoin(lbGameTeam, eq(lbGameTeam.id, lbScorecard.teamId))
+      .where(
+        and(
+          eq(lbScorecard.gameId, gameId),
+          eq(lbGameTeam.isNeutral, false),
+          gt(lbScorecard.goals, 0),
+        ),
+      )
+      .orderBy(
+        desc(lbScorecard.goals),
+        desc(sql`${lbScorecard.assists1} + ${lbScorecard.assists2}`),
+        asc(lbScorecard.id),
+      )
+      .limit(TOP_GUNS);
+  }
+  return db
+    .select({
+      callsign: sm5Scorecard.callsign,
+      colourEnum: sm5GameTeam.colourEnum,
+      position: sm5Scorecard.position,
+      value: sm5Scorecard.mvpPoints,
+    })
+    .from(sm5Scorecard)
+    .innerJoin(sm5GameTeam, eq(sm5GameTeam.id, sm5Scorecard.teamId))
+    .where(and(eq(sm5Scorecard.gameId, gameId), eq(sm5GameTeam.isNeutral, false)))
+    .orderBy(desc(sm5Scorecard.mvpPoints), desc(sm5Scorecard.score), asc(sm5Scorecard.id))
+    .limit(TOP_GUNS);
+}
+
 /** Null if the game was deleted or excluded since it was queued. */
 export async function getDiscordGamePost(gameId: string): Promise<DiscordGamePost | null> {
   const [row] = await db
@@ -149,7 +193,7 @@ export async function getDiscordGamePost(gameId: string): Promise<DiscordGamePos
   if (!row) return null;
 
   const isLb = row.type === "lb";
-  const [centerHook, competitionHook, teams] = await Promise.all([
+  const [centerHook, competitionHook, teams, topGuns] = await Promise.all([
     getDiscordWebhook({ type: "center", id: row.centerId }),
     row.competitionId ? getDiscordWebhook({ type: "competition", id: row.competitionId }) : null,
     isLb
@@ -175,6 +219,7 @@ export async function getDiscordGamePost(gameId: string): Promise<DiscordGamePos
           .from(sm5GameTeam)
           .where(and(eq(sm5GameTeam.gameId, gameId), eq(sm5GameTeam.isNeutral, false)))
           .orderBy(asc(sm5GameTeam.tdfTeamIndex)),
+    row.competitionId ? [] : getTopGuns(gameId, isLb),
   ]);
 
   return {
@@ -195,6 +240,7 @@ export async function getDiscordGamePost(gameId: string): Promise<DiscordGamePos
       outcome: row.outcome,
       competitionName: row.competitionName,
       teams,
+      topGuns,
     },
     match:
       row.matchId && row.competitionId
