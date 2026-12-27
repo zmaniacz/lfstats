@@ -16,7 +16,11 @@ import {
   hasMatchStructure,
   getCompetitionAssignedGamesForAdmin,
   getLbCompetitionMatchResults,
+  getDiscordWebhookStatus,
 } from "@lfstats/db";
+import { auth } from "@/auth";
+import { DiscordWebhookCard } from "@/components/admin/DiscordWebhookCard";
+import { canManageCenter } from "@/lib/auth-guards";
 import { CompetitionDetailsCard } from "@/components/admin/CompetitionDetailsCard";
 import { BulkAssignForm } from "@/components/admin/BulkAssignForm";
 import { DeleteCompetitionButton } from "@/components/admin/DeleteCompetitionButton";
@@ -74,6 +78,9 @@ export default async function CompetitionDetailPage({
   const hasMatches = hasMatchStructure(comp.format);
   // A Laserball match is filled by an lb_match, not game slots: list matches instead.
   const isLb = comp.gameType === "lb";
+  const session = await auth();
+  const canManage = canManageCenter(session?.user?.roles, comp.hostCenterId);
+  const webhookOwner = { type: "competition", id: comp.id } as const;
 
   const [
     unassignedGames,
@@ -84,6 +91,7 @@ export default async function CompetitionDetailPage({
     rounds,
     soloPlayers,
     lbMatches,
+    webhook,
   ] = await Promise.all([
     getCompetitionUnassignedGamesForAdmin(comp.id),
     getCompetitionExcludedGamesForAdmin(comp.id),
@@ -93,6 +101,7 @@ export default async function CompetitionDetailPage({
     hasMatches ? getCompetitionRounds(comp.id) : Promise.resolve([]),
     isSolo ? getSoloCompetitionEnrollments(comp.id) : Promise.resolve([]),
     isLb ? getLbCompetitionMatchResults(comp.id) : Promise.resolve([]),
+    canManage ? getDiscordWebhookStatus(webhookOwner) : Promise.resolve(null),
   ]);
   const assignedLbMatches = lbMatches.filter((m) => m.lbMatchId);
 
@@ -120,6 +129,18 @@ export default async function CompetitionDetailPage({
       </div>
 
       <CompetitionDetailsCard competition={comp} centers={centers} action={boundUpdate} />
+
+      {canManage && (
+        <DiscordWebhookCard
+          owner={webhookOwner}
+          status={webhook}
+          description={
+            hasMatches
+              ? "While the competition is active, posts each game to a Discord channel once it is assigned to a match."
+              : "While the competition is active, posts each game to a Discord channel as it is uploaded."
+          }
+        />
+      )}
 
       <Card>
         <CardHeader>

@@ -13,7 +13,8 @@ GRANT USAGE ON SCHEMA public TO lfstats_query;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO lfstats_query;
 
 -- Credentials and auth state are never needed by analytics queries.
-REVOKE SELECT ON api_key, api_request_log, auth_account, auth_session, auth_verification_token
+REVOKE SELECT ON api_key, api_request_log, auth_account, auth_session, auth_verification_token,
+  discord_webhook
   FROM lfstats_query;
 
 -- Tables created by future migrations (run as the owner role, here `lfstats`).

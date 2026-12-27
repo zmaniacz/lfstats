@@ -498,6 +498,13 @@
       "when": 1797886437632,
       "tag": "0071_bracket_matchup_notification",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1798217426931,
+      "tag": "0072_discord_webhooks",
+      "breakpoints": true
     }
   ]
 }

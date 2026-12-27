@@ -2246,6 +2246,7 @@ export const notificationKindEnum = pgEnum("notification_kind", [
   "match_game",
   "auto_assign_review",
   "bracket_matchup",
+  "discord_game",
 ]);
 
 /** One browser on one device. The endpoint is a bearer secret: never log it. */
@@ -2282,7 +2283,7 @@ export const notificationOutbox = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     kind: notificationKindEnum("kind").notNull(),
-    // Null only for a test send.
+    // Null for a test send, and for a discord_game outside any competition.
     competitionId: uuid("competition_id").references(() => competition.id, { onDelete: "cascade" }),
     dedupeKey: text("dedupe_key").notNull().unique(),
     // Ids only: the message text is built at send time.
@@ -2306,5 +2307,30 @@ export const notificationOutbox = pgTable(
     index("notification_outbox_due_idx")
       .on(t.sendAfter)
       .where(sql`${t.sentAt} is null`),
+  ],
+);
+
+/**
+ * A Discord webhook owned by one center or one competition. The URL is a bearer secret (anyone
+ * holding it can post to the channel): never log it or send it to a browser. It has its own table
+ * so that no query on center or competition can return it by accident.
+ */
+export const discordWebhook = pgTable(
+  "discord_webhook",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    centerId: uuid("center_id")
+      .unique()
+      .references(() => center.id, { onDelete: "cascade" }),
+    competitionId: uuid("competition_id")
+      .unique()
+      .references(() => competition.id, { onDelete: "cascade" }),
+    url: text("url").notNull(),
+    // Why the latest post failed, for the admin page. Null once a post succeeds.
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check("discord_webhook_owner_check", sql`num_nonnulls(${t.centerId}, ${t.competitionId}) = 1`),
   ],
 );

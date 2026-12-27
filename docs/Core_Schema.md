@@ -679,7 +679,9 @@ Exceptional moments found by the highlight detectors. Purely derived from `GameE
 ## Notification Tables
 
 `push_subscription`, `notification_preference` and `notification_outbox` hold push notification
-state. See [Notifications_Spec.md](Notifications_Spec.md#schema).
+state. See [Notifications_Spec.md](Notifications_Spec.md#schema). `discord_webhook` holds the webhook
+URL of a center or competition, which is a secret; see
+[Discord webhooks](Notifications_Spec.md#discord-webhooks).
 
 ## PDF-era Tables
 

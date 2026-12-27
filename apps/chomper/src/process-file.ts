@@ -4,6 +4,7 @@
 import {
   autoAssignGame,
   createChomperJob,
+  enqueueDiscordGame,
   enqueueUnassignedGame,
   publishLiveEvent,
   findIngestMvpModels,
@@ -313,7 +314,10 @@ export async function processFile(
       }
     }
 
-    // 14. Tell open browser tabs to refresh, last so the auto-assignment is already in place.
+    // 14. Queue the Discord post, after auto-assignment so it can name the match. Never throws.
+    await enqueueDiscordGame(gameId);
+
+    // 15. Tell open browser tabs to refresh, last so the auto-assignment is already in place.
     //     Never throws.
     await publishLiveEvent({ type: "game", gameId, competitionId });
     return null;

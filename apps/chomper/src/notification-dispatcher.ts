@@ -2,7 +2,7 @@
 // Copyright (C) 2015 Russell Lewis
 
 /**
- * Drains notification_outbox and sends Web Push messages. It runs beside the SQS loop in the
+ * Drains notification_outbox and sends Web Push messages and Discord webhook posts. It runs beside the SQS loop in the
  * worker, not inside it, because that loop blocks on its long poll and on each file. See
  * docs/Notifications_Spec.md.
  */
@@ -14,27 +14,37 @@ import {
   bracketMatchupMessage,
   claimDueNotifications,
   deletePushSubscriptions,
+  discordGameMessage,
+  discordMatchMessage,
   getAutoAssignReview,
   getBracketMatchupInput,
   getCompetitionById,
   getCompetitionMatchResults,
   getCompetitionUnassignedGamesForAdmin,
+  getDiscordGamePost,
+  getDiscordWebhook,
   getLbCompetitionMatchResults,
   getMatchGameRecipients,
   getPushRecipient,
+  getTeamLogoUrl,
   getUnassignedGameRecipients,
   lbMatchGameMessage,
   markPushDelivered,
   matchGameMessage,
+  postDiscordWebhook,
   pruneNotificationOutbox,
   publishLiveEvent,
   pushFailureAction,
+  recordDiscordResult,
   recordNotificationDelivery,
   skipNotifications,
   unassignedGamesMessage,
+  type DiscordMatchInput,
+  type DiscordMessage,
   type LiveMatchScoreboard,
   type NotificationMessage,
   type PushRecipient,
+  type WebhookTarget,
 } from "@lfstats/db";
 import { sendNotification, setVapidDetails, WebPushError } from "web-push";
 
@@ -191,7 +201,41 @@ async function dispatchBracketMatchup(row: OutboxRow): Promise<void> {
   );
 }
 
-type MatchNotification = { message: NotificationMessage; scoreboard: LiveMatchScoreboard };
+type MatchNotification = {
+  message: NotificationMessage;
+  scoreboard: LiveMatchScoreboard;
+  discord: DiscordMatchInput;
+};
+
+function siteUrl(): string {
+  return process.env.LFSTATS_SITE_URL ?? "https://lfstats.com";
+}
+
+/** Null without a logo, or without the image bucket's configuration: the post is fine without. */
+function logoUrl(id: string | null, hasLogo: boolean, version: number): string | null {
+  if (!id || !hasLogo) return null;
+  try {
+    return getTeamLogoUrl(id, version);
+  } catch (err) {
+    console.warn(`Team logo left out: ${(err as Error).message}`);
+    return null;
+  }
+}
+
+/** Never throws: Discord must not hold up or fail the notifications queued behind it. */
+async function postToDiscord(targets: WebhookTarget[], message: DiscordMessage): Promise<number> {
+  const results = await Promise.all(
+    targets.map(async (target) => {
+      const result = await postDiscordWebhook(target.url, message);
+      if (!result.ok) console.warn(`Discord webhook ${target.id} failed: ${result.error}`);
+      await recordDiscordResult(target, result).catch((err: unknown) => {
+        console.warn(`Discord result not recorded: ${(err as Error).message}`);
+      });
+      return result.ok;
+    }),
+  );
+  return results.filter((ok) => !ok).length;
+}
 
 function gameWinner(team1Result: string | null, team2Result: string | null) {
   // From the result, never the scores: an eliminated team can outscore the winner.
@@ -202,11 +246,11 @@ function gameWinner(team1Result: string | null, team2Result: string | null) {
 
 async function sm5MatchMessage(
   competition: { id: string; name: string; slug: string },
-  row: OutboxRow,
+  payload: OutboxRow["payload"],
 ): Promise<MatchNotification | null> {
   const results = await getCompetitionMatchResults(competition.id, undefined, "all");
-  const match = results.find((m) => m.matchId === row.payload.matchId);
-  const game = match?.games.find((g) => g.gameId === row.payload.gameId);
+  const match = results.find((m) => m.matchId === payload.matchId);
+  const game = match?.games.find((g) => g.gameId === payload.gameId);
   // Gone means an admin undid the assignment, or excluded the game, before the next poll.
   if (!match || !game) return null;
 
@@ -249,7 +293,7 @@ async function sm5MatchMessage(
     gameId: game.gameId,
     gameNumber: game.gameNumber,
     gameSlug: game.gameSlug,
-    forfeit: row.payload.forfeit === true,
+    forfeit: payload.forfeit === true,
     team1Name: sideName(match.team1Name, match.team1Partners),
     team2Name: sideName(match.team2Name, match.team2Partners),
     team1Score: game.team1Score,
@@ -260,18 +304,27 @@ async function sm5MatchMessage(
     team2Points: match.team2TotalPoints,
     matchWinner: match.matchWinner,
   });
-  return { message, scoreboard };
+  const discord: DiscordMatchInput = {
+    siteUrl: siteUrl(),
+    url: message.url,
+    competitionSlug: competition.slug,
+    forfeit: payload.forfeit === true,
+    team1LogoUrl: logoUrl(match.team1Id, match.team1HasLogo, match.team1LogoVersion),
+    team2LogoUrl: logoUrl(match.team2Id, match.team2HasLogo, match.team2LogoVersion),
+    scoreboard,
+  };
+  return { message, scoreboard, discord };
 }
 
 async function lbMatchMessage(
-  competition: { id: string; name: string },
-  row: OutboxRow,
+  competition: { id: string; name: string; slug: string },
+  payload: OutboxRow["payload"],
 ): Promise<MatchNotification | null> {
   const [match] = await getLbCompetitionMatchResults(competition.id, {
-    matchId: row.payload.matchId,
+    matchId: payload.matchId,
   });
   const halves = match?.halves.filter((h) => !h.excluded) ?? [];
-  if (!match || match.lbMatchId !== row.payload.lbMatchId || halves.length === 0) return null;
+  if (!match || match.lbMatchId !== payload.lbMatchId || halves.length === 0) return null;
 
   const team1Name = match.team1?.name ?? "TBD";
   const team2Name = match.team2?.name ?? "TBD";
@@ -313,7 +366,18 @@ async function lbMatchMessage(
     team2Goals: match.outcome.team2Goals,
     winner: match.outcome.winner,
   });
-  return { message, scoreboard };
+  const lbLogoUrl = (team: typeof match.team1) =>
+    team && logoUrl(team.id, team.hasLogo, team.logoVersion);
+  const discord: DiscordMatchInput = {
+    siteUrl: siteUrl(),
+    url: message.url,
+    competitionSlug: competition.slug,
+    forfeit: false,
+    team1LogoUrl: lbLogoUrl(match.team1),
+    team2LogoUrl: lbLogoUrl(match.team2),
+    scoreboard,
+  };
+  return { message, scoreboard, discord };
 }
 
 async function dispatchMatchGame(row: OutboxRow): Promise<void> {
@@ -324,13 +388,13 @@ async function dispatchMatchGame(row: OutboxRow): Promise<void> {
   }
 
   const built = row.payload.lbMatchId
-    ? await lbMatchMessage(competition, row)
-    : await sm5MatchMessage(competition, row);
+    ? await lbMatchMessage(competition, row.payload)
+    : await sm5MatchMessage(competition, row.payload);
   if (!built) {
     await skipNotifications([row.id], "no longer assigned");
     return;
   }
-  const { message, scoreboard } = built;
+  const { message, scoreboard, discord } = built;
 
   // Open tabs get a toast whether or not anyone follows the competition.
   await publishLiveEvent({
@@ -340,6 +404,39 @@ async function dispatchMatchGame(row: OutboxRow): Promise<void> {
     scoreboard,
   });
   await deliver([row.id], await getMatchGameRecipients(competition.id), message, MATCH_TTL_SECONDS);
+
+  const webhook = await getDiscordWebhook({ type: "competition", id: competition.id });
+  if (webhook) await postToDiscord([webhook], discordMatchMessage(discord));
+}
+
+/** A game was ingested: its center's channel hears, and its competition's if it has no matches. */
+async function dispatchDiscordGame(row: OutboxRow): Promise<void> {
+  const post = await getDiscordGamePost(row.payload.gameId ?? "");
+  if (!post) {
+    await skipNotifications([row.id], "game gone or excluded");
+    return;
+  }
+  if (post.targets.length === 0) {
+    await skipNotifications([row.id], "no webhook for this game");
+    return;
+  }
+
+  // An auto-assigned game already has a match, so the center sees the teams and match score too.
+  const competition = post.match ? await getCompetitionById(post.match.competitionId) : null;
+  const match =
+    post.match && competition
+      ? await sm5MatchMessage(competition, {
+          matchId: post.match.matchId,
+          gameId: row.payload.gameId,
+        })
+      : null;
+  const failed = await postToDiscord(
+    post.targets,
+    match
+      ? discordMatchMessage(match.discord)
+      : discordGameMessage({ siteUrl: siteUrl(), ...post.game }),
+  );
+  await recordNotificationDelivery([row.id], post.targets.length, failed);
 }
 
 async function dispatchDue(): Promise<void> {
@@ -353,6 +450,7 @@ async function dispatchDue(): Promise<void> {
 
   // Rows for one competition collapse into a single alert.
   const unassignedByCompetition = new Map<string, string[]>();
+  const discordGames: OutboxRow[] = [];
   for (const row of due) {
     if (row.stale) continue;
     if (row.kind === "test") {
@@ -365,6 +463,8 @@ async function dispatchDue(): Promise<void> {
       await dispatchAutoAssignReview(row);
     } else if (row.kind === "bracket_matchup") {
       await dispatchBracketMatchup(row);
+    } else if (row.kind === "discord_game") {
+      discordGames.push(row);
     } else if (row.competitionId) {
       const ids = unassignedByCompetition.get(row.competitionId) ?? [];
       unassignedByCompetition.set(row.competitionId, [...ids, row.id]);
@@ -374,6 +474,9 @@ async function dispatchDue(): Promise<void> {
   for (const [competitionId, ids] of unassignedByCompetition) {
     await dispatchUnassignedGames(competitionId, ids);
   }
+
+  // Last, so a slow Discord doesn't hold up anyone's push.
+  for (const row of discordGames) await dispatchDiscordGame(row);
 }
 
 /** Runs until `signal` aborts. Without VAPID keys it stops at once and the outbox just waits. */

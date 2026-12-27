@@ -26,14 +26,15 @@ On `SIGTERM` it finishes the file in progress and exits. `stop_grace_period` in 
 
 ### Environment
 
-| Variable                                                   | Description                                 |
-| ---------------------------------------------------------- | ------------------------------------------- |
-| `DATABASE_URL`                                             | Postgres, over the `lfstats` Docker network |
-| `CHOMPER_QUEUE_URL`                                        | The stack's `ChomperQueueUrl` output        |
-| `INCOMING_BUCKET`, `ARCHIVE_BUCKET`, `ERROR_BUCKET`        | The three TDF buckets                       |
-| `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Region and the `chomper-worker` IAM user    |
-| `NEW_GAME_WEBHOOK_URL`                                     | Optional, see [webhook.ts](src/webhook.ts)  |
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`   | Optional. Without them, nothing is pushed   |
+| Variable                                                   | Description                                                     |
+| ---------------------------------------------------------- | --------------------------------------------------------------- |
+| `DATABASE_URL`                                             | Postgres, over the `lfstats` Docker network                     |
+| `CHOMPER_QUEUE_URL`                                        | The stack's `ChomperQueueUrl` output                            |
+| `INCOMING_BUCKET`, `ARCHIVE_BUCKET`, `ERROR_BUCKET`        | The three TDF buckets                                           |
+| `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Region and the `chomper-worker` IAM user                        |
+| `NEW_GAME_WEBHOOK_URL`                                     | Optional, see [webhook.ts](src/webhook.ts)                      |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`   | Optional. Without them, nothing is pushed or posted to Discord  |
+| `NEXT_PUBLIC_IMAGES_BUCKET`, `NEXT_PUBLIC_AWS_REGION`      | Optional. The web app's values, for team logos in Discord posts |
 
 ### IAM user
 

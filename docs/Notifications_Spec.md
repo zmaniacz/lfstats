@@ -5,7 +5,8 @@ the Follow button are built. Listing a device's follows on `/notifications` is n
 
 Notifications tell a phone that something happened at an event. Fans follow a competition and hear
 about each game added to a match, with the updated match score. Admins hear when an uploaded
-competition game is waiting to be assigned.
+competition game is waiting to be assigned. Centers and competitions can also post their results to
+a [Discord channel](#discord-webhooks).
 
 Delivery is standard Web Push from an installable PWA. Everything runs on infrastructure that
 already exists: Postgres holds the state and the chomper worker sends. There is no new service and
@@ -13,7 +14,7 @@ no vendor account. The `web-push` npm package is the only new dependency.
 
 **In scope:** the two notification kinds below, SM5 and Laserball, Android and iOS.
 
-**Out of scope for now:** email, SMS, Discord or Telegram, a native app, per-team or per-player
+**Out of scope for now:** email, SMS, Telegram, a native app, per-team or per-player
 following, offline caching, and notifications for removed games. The schema should not prevent
 per-team following later.
 
@@ -146,26 +147,26 @@ All timestamps here are written and compared using the database clock (`now()`),
 | Column            | Type          | Notes                                                                                                                |
 | ----------------- | ------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `subscription_id` | uuid FK       | `on delete cascade`                                                                                                  |
-| `kind`            | enum          | `unassigned_game`, `match_game`, and `test`, `auto_assign_review` and `bracket_matchup` for the outbox only          |
+| `kind`            | enum          | `unassigned_game` and `match_game`. The other kinds are for the outbox only.                                         |
 | `competition_id`  | uuid FK, null | Required for `match_game`. Null for `unassigned_game`, whose scope comes from the user's roles. `on delete cascade`. |
 
 Unique on all three columns, using `NULLS NOT DISTINCT`.
 
 **`notification_outbox`**: one row per event, not per recipient.
 
-| Column            | Type         | Notes                                             |
-| ----------------- | ------------ | ------------------------------------------------- |
-| `id`              | uuid PK      |                                                   |
-| `kind`            | enum         |                                                   |
-| `competition_id`  | uuid FK      | Null only for `test`. `on delete cascade`.        |
-| `dedupe_key`      | text, unique | Insert uses `on conflict do nothing`              |
-| `payload`         | jsonb        | Ids only. Text is built at send time.             |
-| `send_after`      | timestamp    | `now()`: every kind is due at once                |
-| `sent_at`         | timestamp    | Set when claimed. Partial index on the null rows. |
-| `skip_reason`     | text, null   | Why a claimed row sent nothing                    |
-| `recipient_count` | integer      |                                                   |
-| `failure_count`   | integer      |                                                   |
-| `created_at`      | timestamp    |                                                   |
+| Column            | Type         | Notes                                                                              |
+| ----------------- | ------------ | ---------------------------------------------------------------------------------- |
+| `id`              | uuid PK      |                                                                                    |
+| `kind`            | enum         |                                                                                    |
+| `competition_id`  | uuid FK      | Null for `test`, or a `discord_game` outside any competition. `on delete cascade`. |
+| `dedupe_key`      | text, unique | Insert uses `on conflict do nothing`                                               |
+| `payload`         | jsonb        | Ids only. Text is built at send time.                                              |
+| `send_after`      | timestamp    | `now()`: every kind is due at once                                                 |
+| `sent_at`         | timestamp    | Set when claimed. Partial index on the null rows.                                  |
+| `skip_reason`     | text, null   | Why a claimed row sent nothing                                                     |
+| `recipient_count` | integer      |                                                                                    |
+| `failure_count`   | integer      |                                                                                    |
+| `created_at`      | timestamp    |                                                                                    |
 
 Dedupe keys:
 
@@ -176,6 +177,7 @@ Dedupe keys:
 | Unassigned game | `unassigned_game:{gameId}`                    |
 | Auto-assigned   | `auto_assign_review:{gameId}`                 |
 | Bracket matchup | `bracket_matchup:{matchId}:{teamId}:{teamId}` |
+| Discord post    | `discord_game:{gameId}`                       |
 
 ### Enqueue points
 
@@ -239,6 +241,49 @@ The push payload is JSON: `{ title, body, url, tag }`, under 3 KB.
 for `auto_assign_review` it is `auto-assign:{gameId}`. That
 is one tag per game because a replacement can arrive silently, and each game should alert. A
 `bracket_matchup` tag is `bracket:{matchId}`, so a corrected pairing replaces the old one.
+
+---
+
+## Discord webhooks
+
+A center and a competition can each have one Discord webhook, set on its admin page by anyone who
+manages it. The page has **Send a test**, and shows why the last post failed.
+
+| Webhook                     | Posts                                                | When                                      |
+| --------------------------- | ---------------------------------------------------- | ----------------------------------------- |
+| Center                      | Every game at the center, in or out of a competition | At ingest (`discord_game`)                |
+| Competition with matches    | Each game or Laserball match assigned to a match     | On assignment, with the `match_game` push |
+| Competition without matches | Every game in it                                     | At ingest (`discord_game`)                |
+
+- **Competition webhooks post only while the competition is `active`,** like the pushes. With matches
+  they wait for assignment, because only then are the teams known.
+- **A center post uses the match layout** if ingest already auto-assigned the game.
+- **A shared channel hears once.** If a center and its active competition use the same URL, only the
+  competition's post is sent.
+- **Not posted:** aborted games, and games over two days old at ingest, so a backlog doesn't flood a
+  channel. The age limit doesn't apply to assigning a game to a match.
+
+**Layout** (`packages/db/src/lib/discord.ts`). Each post is one card with a sidebar in the
+winner's colour and a title that links to the game page (the standings for a forfeit). A game
+outside a match is titled by its start time ("SM5 - Game @ 17:30"), then says who won. A match game
+is titled by what it did to the match: "X won Game 1 and is ahead by +1,234 points", then "X won the
+match 4–2 by +4,200 points", which is the match points and the difference in total score. The
+competition, round, match and game number go above it. Each side then shows its logo, its score and
+colour in every game so far, and its match points (goals for Laserball). The card is built from
+Discord's components, because an embed has room for only one logo.
+Trios and duos name every team on the side, with the first one's logo.
+
+**`discord_webhook`** holds `center_id` or `competition_id` (exactly one, each unique), `url` and
+`last_error`.
+
+- **The URL is a secret.** Anyone holding it can post to the channel, so it is never logged or sent
+  to a browser, and the query API's database role can't read the table.
+- **Only Discord hosts are accepted** (`normalizeDiscordWebhookUrl`), so the worker can't be pointed
+  at the LAN. A `thread_id` parameter is kept, for posting to a thread.
+- **Names can't ping or format.** Mentions are disabled and Markdown is escaped.
+- **`429` and `5xx` are retried once.** A timeout isn't, since the message may have arrived.
+
+The dispatcher sends these, so it needs the VAPID keys even if nobody uses push.
 
 ---
 
@@ -306,7 +351,7 @@ Separately from Web Push, every open tab hears about new data while it is open. 
 subscription and give no permission.
 
 ```
-processFile (step 14) ──┐ pg_notify('lfstats_live')
+processFile (step 15) ──┐ pg_notify('lfstats_live')
 dispatcher match_game ──┴──────────────▶ web: one LISTEN per process ──▶ /api/live (SSE) ──▶ tab
 ```
 
@@ -330,11 +375,13 @@ dispatcher match_game ──┴──────────────▶ web
 
 ## Configuration
 
-| Variable            | Where       | Notes                                                             |
-| ------------------- | ----------- | ----------------------------------------------------------------- |
-| `VAPID_PUBLIC_KEY`  | Web, worker | Passed to the client from a server component                      |
-| `VAPID_PRIVATE_KEY` | Worker      | Only the [worker](../apps/chomper/README.md#environment) reads it |
-| `VAPID_SUBJECT`     | Worker      | A `mailto:` or site URL contact                                   |
+| Variable                                              | Where       | Notes                                                                      |
+| ----------------------------------------------------- | ----------- | -------------------------------------------------------------------------- |
+| `VAPID_PUBLIC_KEY`                                    | Web, worker | Passed to the client from a server component                               |
+| `VAPID_PRIVATE_KEY`                                   | Worker      | Only the [worker](../apps/chomper/README.md#environment) reads it          |
+| `VAPID_SUBJECT`                                       | Worker      | A `mailto:` or site URL contact                                            |
+| `NEXT_PUBLIC_IMAGES_BUCKET`, `NEXT_PUBLIC_AWS_REGION` | Worker      | Team logos in Discord posts. Without them, posts have no logos.            |
+| `LFSTATS_SITE_URL`                                    | Web, worker | Optional. The site Discord posts link to, `https://lfstats.com` by default |
 
 Generate the pair once with `pnpm --filter chomper exec web-push generate-vapid-keys` and keep it.
 Rotating it invalidates every subscription. Without keys the dispatcher stops at startup, the web
