@@ -110,7 +110,7 @@ Steps 1–6b are **shared by both game modes**; the pipeline then branches on mi
 12. POST the new-game webhook (best-effort)
 13. Competition games: auto-assign to a match slot, else queue the
     unassigned-game alert (best-effort)
-14. Queue the Discord post, if the center or competition has a webhook (best-effort)
+14. Queue the Discord post, if the center or competition has a webhook, and put back the center's nightly summary (best-effort)
 15. Tell open browser tabs to refresh (best-effort)
 ```
 

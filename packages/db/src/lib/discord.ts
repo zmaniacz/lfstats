@@ -261,6 +261,14 @@ export function discordMatchMessage(input: DiscordMatchInput): DiscordMessage {
   );
 }
 
+const POSITION_NAMES: Readonly<Record<number, string>> = {
+  1: "Commander",
+  2: "Heavy",
+  3: "Scout",
+  4: "Ammo",
+  5: "Medic",
+};
+
 export type DiscordGameInput = {
   siteUrl: string;
   gameType: "sm5" | "lb";
@@ -277,6 +285,15 @@ export type DiscordGameInput = {
     /** Includes the elimination bonus and penalties, like every score on the site. */
     score: number | null;
     result: "win" | "loss" | "draw" | null;
+  }[];
+  /** Best first, by MVP or by goals in Laserball. Empty unless it is a social game. */
+  topGuns: {
+    callsign: string;
+    colourEnum: number;
+    /** Null in Laserball, which has no positions. */
+    position: number | null;
+    /** MVP points, or goals in Laserball. */
+    value: number;
   }[];
 };
 
@@ -299,6 +316,16 @@ export function discordGameMessage(input: DiscordGameInput): DiscordMessage {
 
   const title = `${isLb ? "Laserball" : "SM5"} - Game @ ${input.startTime}`;
   const gameUrl = `${siteUrl}${isLb ? "/laserball/games" : "/games"}/${input.gameSlug}`;
+  const footer = `-# ${plain(input.centerName)} · ${input.startDate}`;
+  const topGuns = input.topGuns.map((p) =>
+    [
+      `${teamStyle(p.colourEnum).emoji} **${plain(p.callsign)}**`,
+      p.position === null ? null : POSITION_NAMES[p.position],
+      isLb ? `${p.value} goal${p.value === 1 ? "" : "s"}` : `${p.value.toFixed(2)} MVP`,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  );
   return discordMessage(siteUrl, teamStyle(winner?.colourEnum).hex, [
     textBlock([
       input.competitionName ? `-# ${plain(input.competitionName)}` : null,
@@ -308,8 +335,122 @@ export function discordGameMessage(input: DiscordGameInput): DiscordMessage {
         const unit = isLb ? (t.score === 1 ? " goal" : " goals") : "";
         return `${teamStyle(t.colourEnum).emoji} ${plain(t.name)}: **${formatScore(t.score)}**${unit}`;
       }),
-      `-# ${plain(input.centerName)} · ${input.startDate}`,
+      topGuns.length === 0 ? footer : null,
     ]),
+    ...(topGuns.length > 0 ? [SEPARATOR, textBlock(["**Top Guns**", ...topGuns, footer])] : []),
+  ]);
+}
+
+export type DiscordNightScorecard = {
+  /** Null for a guest. */
+  playerId: string | null;
+  callsign: string;
+  position: number;
+  colourEnum: number;
+  mvp: number;
+  medicHits: number;
+  gameSlug: string;
+  /** Center-local "17:30". */
+  startTime: string;
+};
+
+export type DiscordNightInput = {
+  siteUrl: string;
+  centerName: string;
+  centerSlug: string;
+  /** YYYY-MM-DD, as the nightly page takes it. */
+  date: string;
+  /** The same date for reading: "Wed, Dec 23". */
+  dateLabel: string;
+  sm5Games: number;
+  lbGames: number;
+  /** One per player per social SM5 game. */
+  scorecards: DiscordNightScorecard[];
+};
+
+const NIGHT_COLOUR = 0xfacc15;
+const MAX_TIED = 3;
+
+function best<T>(items: T[], value: (item: T) => number): T | undefined {
+  return items.reduce<T | undefined>(
+    (top, item) => (top === undefined || value(item) > value(top) ? item : top),
+    undefined,
+  );
+}
+
+function count(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+/** The end of a center's social night: its best players, linking to the nightly stats. */
+export function discordNightMessage(input: DiscordNightInput): DiscordMessage {
+  const { siteUrl } = input;
+  const query = `center=${encodeURIComponent(input.centerSlug)}&date=${input.date}`;
+  const sm5Url = `${siteUrl}/nightly?${query}`;
+  const lbUrl = `${siteUrl}/nightly-lb?${query}`;
+
+  // Grouped as the nightly page does, so the numbers match it: guests by callsign.
+  const byPlayer = new Map<string, DiscordNightScorecard[]>();
+  for (const card of input.scorecards) {
+    const key = card.playerId ?? `guest:${card.callsign}`;
+    byPlayer.set(key, [...(byPlayer.get(key) ?? []), card]);
+  }
+  const players = [...byPlayer.values()].map((cards) => ({
+    callsign: plain(cards[0].callsign),
+    isGuest: cards[0].playerId === null,
+    games: cards.length,
+    averageMvp: cards.reduce((sum, c) => sum + c.mvp, 0) / cards.length,
+    medicHits: cards.reduce((sum, c) => sum + c.medicHits, 0),
+  }));
+
+  const awards: string[] = [];
+  const topGame = best(input.scorecards, (c) => c.mvp);
+  if (topGame) {
+    const gameLink = `[Game @ ${topGame.startTime}](${siteUrl}/games/${topGame.gameSlug})`;
+    awards.push(
+      "🎯 **Highest game MVP**",
+      [
+        `${teamStyle(topGame.colourEnum).emoji} **${plain(topGame.callsign)}**`,
+        POSITION_NAMES[topGame.position],
+        `${topGame.mvp.toFixed(2)} MVP`,
+        gameLink,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    );
+  }
+  const topAverage = best(players, (p) => p.averageMvp);
+  if (topAverage) {
+    awards.push(
+      "📈 **Highest average MVP**",
+      `**${topAverage.callsign}** · ${topAverage.averageMvp.toFixed(2)} MVP over ${count(topAverage.games, "game")}`,
+    );
+  }
+  // The nightly page's medic hits table leaves guests out.
+  const members = players.filter((p) => !p.isGuest);
+  const mostMedicHits = Math.max(0, ...members.map((p) => p.medicHits));
+  if (mostMedicHits > 0) {
+    const tied = members.filter((p) => p.medicHits === mostMedicHits);
+    const names = tied.slice(0, MAX_TIED).map((p) => `**${p.callsign}**`);
+    const more = tied.length - names.length;
+    awards.push(
+      "💉 **Most medic hits**",
+      `${names.join(", ")}${more > 0 ? ` +${more} more` : ""} · ${count(mostMedicHits, "medic hit")}`,
+    );
+  }
+
+  const hasSm5 = input.sm5Games > 0;
+  const games = [
+    hasSm5 ? count(input.sm5Games, "SM5 game") : null,
+    input.lbGames > 0 ? count(input.lbGames, "Laserball game") : null,
+  ].filter(Boolean);
+  return discordMessage(siteUrl, NIGHT_COLOUR, [
+    textBlock([
+      `### [${plain(input.centerName)} - Nightly stats are ready](${hasSm5 ? sm5Url : lbUrl})`,
+      `${input.dateLabel} · ${games.join(" · ")}`,
+    ]),
+    ...(awards.length > 0 ? [SEPARATOR, textBlock(awards)] : []),
+    ...(hasSm5 && input.lbGames > 0 ? [textBlock([`[Laserball nightly stats](${lbUrl})`])] : []),
   ]);
 }
 

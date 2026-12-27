@@ -292,7 +292,8 @@ export async function claimDueNotifications() {
       kind: notificationOutbox.kind,
       competitionId: notificationOutbox.competitionId,
       payload: notificationOutbox.payload,
-      stale: sql<boolean>`${notificationOutbox.createdAt} < now() - ${STALE_AFTER}`,
+      // From when it was due, not queued: a discord_night waits an hour or more by design.
+      stale: sql<boolean>`${notificationOutbox.sendAfter} < now() - ${STALE_AFTER}`,
     });
 }
 

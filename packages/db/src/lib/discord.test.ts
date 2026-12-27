@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {
   discordGameMessage,
   discordMatchMessage,
+  discordNightMessage,
   discordTestMessage,
   escapeDiscordMarkdown,
   ingestedGameTargets,
@@ -14,6 +15,7 @@ import {
   type DiscordGameInput,
   type DiscordMatchInput,
   type DiscordMessage,
+  type DiscordNightInput,
 } from "./discord";
 
 const siteUrl = "https://lfstats.com";
@@ -196,6 +198,7 @@ const socialGame: DiscordGameInput = {
     { name: "Fire Team", colourEnum: 11, score: 50000, result: "loss" },
     { name: "Ice Team", colourEnum: 12, score: 40000, result: "win" },
   ],
+  topGuns: [],
 };
 
 test("a game outside a match lists the winner first, by result", () => {
@@ -210,6 +213,85 @@ test("a game outside a match lists the winner first, by result", () => {
         "🔥 Fire Team: **50,000**\n" +
         "-# Loveland · Nov 2",
     ],
+  );
+});
+
+test("top guns follow the scores, in their team's colour", () => {
+  const topGuns = [
+    { callsign: "Ice_Man", position: 2, colourEnum: 12, value: 24.082 },
+    { callsign: "Maverick", position: 1, colourEnum: 11, value: 17.7 },
+  ];
+  const { blocks } = card(discordGameMessage({ ...socialGame, topGuns }));
+  assert.ok(!blocks[0].text.includes("Loveland"));
+  assert.equal(
+    blocks[1].text,
+    "**Top Guns**\n" +
+      "🧊 **Ice\\_Man** · Heavy · 24.08 MVP\n" +
+      "🔥 **Maverick** · Commander · 17.70 MVP\n" +
+      "-# Loveland · Nov 2",
+  );
+
+  const scorers = [
+    { callsign: "Goose", position: null, colourEnum: 11, value: 4 },
+    { callsign: "Iceman", position: null, colourEnum: 12, value: 1 },
+  ];
+  const laserball = discordGameMessage({ ...socialGame, gameType: "lb", topGuns: scorers });
+  assert.match(
+    card(laserball).blocks[1].text,
+    /^\*\*Top Guns\*\*\n🔥 \*\*Goose\*\* · 4 goals\n🧊 \*\*Iceman\*\* · 1 goal\n/,
+  );
+});
+
+const nightCard = (playerId: string | null, callsign: string, mvp: number, medicHits: number) => ({
+  playerId,
+  callsign,
+  mvp,
+  medicHits,
+  position: 2,
+  colourEnum: 11,
+  gameSlug: "4-19-20261223204316",
+  startTime: "20:43",
+});
+const night: DiscordNightInput = {
+  siteUrl,
+  centerName: "Loveland",
+  centerSlug: "4-19",
+  date: "2026-12-23",
+  dateLabel: "Wed, Dec 23",
+  sm5Games: 2,
+  lbGames: 1,
+  scorecards: [
+    nightCard("a", "Ace", 25, 1),
+    nightCard("a", "Ace", 5, 2),
+    nightCard("b", "Bo_b", 18, 3),
+    nightCard("b", "Bo_b", 17, 0),
+    nightCard(null, "Guest", 4, 9),
+  ],
+};
+
+test("a night names its best game, best average and most medic hits", () => {
+  const { blocks } = card(discordNightMessage(night));
+  assert.deepEqual(
+    blocks.map((b) => b.text),
+    [
+      "### [Loveland - Nightly stats are ready](https://lfstats.com/nightly?center=4-19&date=2026-12-23)\n" +
+        "Wed, Dec 23 · 2 SM5 games · 1 Laserball game",
+      "🎯 **Highest game MVP**\n" +
+        "🔥 **Ace** · Heavy · 25.00 MVP · [Game @ 20:43](https://lfstats.com/games/4-19-20261223204316)\n" +
+        "📈 **Highest average MVP**\n**Bo\\_b** · 17.50 MVP over 2 games\n" +
+        // A tie names both; the guest is left out, as on the nightly page.
+        "💉 **Most medic hits**\n**Ace**, **Bo\\_b** · 3 medic hits",
+      "[Laserball nightly stats](https://lfstats.com/nightly-lb?center=4-19&date=2026-12-23)",
+    ],
+  );
+});
+
+test("a Laserball-only night links to its own page, without MVP awards", () => {
+  const { blocks } = card(discordNightMessage({ ...night, sm5Games: 0, scorecards: [] }));
+  assert.equal(blocks.length, 1);
+  assert.match(
+    blocks[0].text,
+    /\/nightly-lb\?center=4-19&date=2026-12-23\)\nWed, Dec 23 · 1 Laser/,
   );
 });
 

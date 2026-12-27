@@ -16,12 +16,14 @@ import {
   deletePushSubscriptions,
   discordGameMessage,
   discordMatchMessage,
+  discordNightMessage,
   getAutoAssignReview,
   getBracketMatchupInput,
   getCompetitionById,
   getCompetitionMatchResults,
   getCompetitionUnassignedGamesForAdmin,
   getDiscordGamePost,
+  getDiscordNightPost,
   getDiscordWebhook,
   getLbCompetitionMatchResults,
   getMatchGameRecipients,
@@ -439,6 +441,21 @@ async function dispatchDiscordGame(row: OutboxRow): Promise<void> {
   await recordNotificationDelivery([row.id], post.targets.length, failed);
 }
 
+/** A center has gone an hour without a new social game: its channel gets the night's summary. */
+async function dispatchDiscordNight(row: OutboxRow): Promise<void> {
+  const { centerId, date } = row.payload;
+  const post = centerId && date ? await getDiscordNightPost(centerId, date) : null;
+  if (!post) {
+    await skipNotifications([row.id], "no webhook or no social games");
+    return;
+  }
+  const failed = await postToDiscord(
+    [post.target],
+    discordNightMessage({ siteUrl: siteUrl(), ...post.night }),
+  );
+  await recordNotificationDelivery([row.id], 1, failed);
+}
+
 async function dispatchDue(): Promise<void> {
   const due = await claimDueNotifications();
 
@@ -451,6 +468,7 @@ async function dispatchDue(): Promise<void> {
   // Rows for one competition collapse into a single alert.
   const unassignedByCompetition = new Map<string, string[]>();
   const discordGames: OutboxRow[] = [];
+  const discordNights: OutboxRow[] = [];
   for (const row of due) {
     if (row.stale) continue;
     if (row.kind === "test") {
@@ -465,6 +483,8 @@ async function dispatchDue(): Promise<void> {
       await dispatchBracketMatchup(row);
     } else if (row.kind === "discord_game") {
       discordGames.push(row);
+    } else if (row.kind === "discord_night") {
+      discordNights.push(row);
     } else if (row.competitionId) {
       const ids = unassignedByCompetition.get(row.competitionId) ?? [];
       unassignedByCompetition.set(row.competitionId, [...ids, row.id]);
@@ -477,6 +497,7 @@ async function dispatchDue(): Promise<void> {
 
   // Last, so a slow Discord doesn't hold up anyone's push.
   for (const row of discordGames) await dispatchDiscordGame(row);
+  for (const row of discordNights) await dispatchDiscordNight(row);
 }
 
 /** Runs until `signal` aborts. Without VAPID keys it stops at once and the outbox just waits. */
