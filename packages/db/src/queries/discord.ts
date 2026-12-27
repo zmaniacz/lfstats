@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2015 Russell Lewis
 
-import { and, asc, desc, eq, gt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, like, or, sql } from "drizzle-orm";
 import { db } from "../client";
 import {
   ingestedGameTargets,
   type DiscordGameInput,
+  type DiscordNightInput,
   type DiscordPostResult,
   type WebhookTarget,
 } from "../lib/discord";
@@ -117,6 +118,122 @@ export async function enqueueDiscordGame(gameId: string): Promise<void> {
   } catch (err) {
     console.warn(`Discord post not queued for ${gameId}: ${(err as Error).message}`);
   }
+}
+
+/** How long a center must go without a new social game before its night counts as over. */
+const NIGHT_QUIET_PERIOD = sql`interval '1 hour'`;
+
+/**
+ * Queues a center's nightly summary for an hour after this social game's upload, or puts it back
+ * if one is already waiting. A night is a calendar date, like the nightly page's, but play can run
+ * past midnight, so any other night still waiting at the center is put back too. A game uploaded
+ * after the summary went out queues it again, so the last one posted always covers every game.
+ * Never throws: the game is already committed.
+ */
+export async function enqueueDiscordNight(gameId: string): Promise<void> {
+  try {
+    const [row] = await db
+      .select({
+        centerId: game.centerId,
+        date: sql<string>`to_char(${game.startTime}, 'YYYY-MM-DD')`,
+      })
+      .from(game)
+      .innerJoin(discordWebhook, eq(discordWebhook.centerId, game.centerId))
+      .where(
+        and(
+          eq(game.id, gameId),
+          eq(game.exclude, false),
+          isNull(game.competitionId),
+          sql`${game.startTime} > localtimestamp - interval '2 days'`,
+        ),
+      );
+    if (!row) return;
+
+    const sendAfter = sql`now() + ${NIGHT_QUIET_PERIOD}`;
+    await db
+      .update(notificationOutbox)
+      .set({ sendAfter })
+      .where(
+        and(
+          eq(notificationOutbox.kind, "discord_night"),
+          isNull(notificationOutbox.sentAt),
+          like(notificationOutbox.dedupeKey, `discord_night:${row.centerId}:%`),
+        ),
+      );
+    await db
+      .insert(notificationOutbox)
+      .values({
+        kind: "discord_night",
+        dedupeKey: `discord_night:${row.centerId}:${row.date}`,
+        payload: { centerId: row.centerId, date: row.date },
+        sendAfter,
+      })
+      .onConflictDoUpdate({
+        target: notificationOutbox.dedupeKey,
+        set: {
+          sendAfter,
+          sentAt: null,
+          skipReason: null,
+          recipientCount: null,
+          failureCount: null,
+        },
+      });
+  } catch (err) {
+    console.warn(`Nightly summary not queued for ${gameId}: ${(err as Error).message}`);
+  }
+}
+
+export type DiscordNightPost = {
+  target: WebhookTarget;
+  night: Omit<DiscordNightInput, "siteUrl">;
+};
+
+/** Null if the center has no webhook, or no social games are left on that date. */
+export async function getDiscordNightPost(
+  centerId: string,
+  date: string,
+): Promise<DiscordNightPost | null> {
+  // The same games as the nightly pages: getNightlyDetails() and getLbNightlyDetails().
+  const isThatNight = and(
+    eq(game.centerId, centerId),
+    sql`date(${game.startTime}) = ${date}::date`,
+    isNull(game.competitionId),
+    eq(game.exclude, false),
+  );
+  const [target, [summary], scorecards] = await Promise.all([
+    getDiscordWebhook({ type: "center", id: centerId }),
+    db
+      .select({
+        centerName: center.name,
+        centerSlug: sql<string>`concat(${center.countryCode}::text, '-', ${center.siteCode}::text)`,
+        dateLabel: sql<string>`to_char(${date}::date, 'Dy, Mon FMDD')`,
+        sm5Games: sql<number>`(count(*) filter (where ${game.type} = 'sm5'))::int`,
+        lbGames: sql<number>`(count(*) filter (where ${game.type} = 'lb'))::int`,
+      })
+      .from(game)
+      .innerJoin(center, eq(center.id, game.centerId))
+      .where(and(isThatNight, inArray(game.type, ["sm5", "lb"])))
+      .groupBy(center.id),
+    db
+      .select({
+        playerId: sm5Scorecard.playerId,
+        callsign: sm5Scorecard.callsign,
+        position: sm5Scorecard.position,
+        colourEnum: sm5GameTeam.colourEnum,
+        mvp: sm5Scorecard.mvpPoints,
+        medicHits: sm5Scorecard.medicHits,
+        gameSlug: sql<string>`concat(${center.countryCode}::text, '-', ${center.siteCode}::text, '-', to_char(${game.startTime}, 'YYYYMMDDHH24MISS'))`,
+        startTime: sql<string>`to_char(${game.startTime}, 'HH24:MI')`,
+      })
+      .from(sm5Scorecard)
+      .innerJoin(game, eq(game.id, sm5Scorecard.gameId))
+      .innerJoin(center, eq(center.id, game.centerId))
+      .innerJoin(sm5GameTeam, eq(sm5GameTeam.id, sm5Scorecard.teamId))
+      .where(and(isThatNight, eq(game.type, "sm5"), eq(sm5GameTeam.isNeutral, false)))
+      .orderBy(asc(game.startTime), asc(sm5Scorecard.id)),
+  ]);
+  if (!target || !summary) return null;
+  return { target, night: { ...summary, date, scorecards } };
 }
 
 export type DiscordGamePost = {

@@ -154,19 +154,19 @@ Unique on all three columns, using `NULLS NOT DISTINCT`.
 
 **`notification_outbox`**: one row per event, not per recipient.
 
-| Column            | Type         | Notes                                                                              |
-| ----------------- | ------------ | ---------------------------------------------------------------------------------- |
-| `id`              | uuid PK      |                                                                                    |
-| `kind`            | enum         |                                                                                    |
-| `competition_id`  | uuid FK      | Null for `test`, or a `discord_game` outside any competition. `on delete cascade`. |
-| `dedupe_key`      | text, unique | Insert uses `on conflict do nothing`                                               |
-| `payload`         | jsonb        | Ids only. Text is built at send time.                                              |
-| `send_after`      | timestamp    | `now()`: every kind is due at once                                                 |
-| `sent_at`         | timestamp    | Set when claimed. Partial index on the null rows.                                  |
-| `skip_reason`     | text, null   | Why a claimed row sent nothing                                                     |
-| `recipient_count` | integer      |                                                                                    |
-| `failure_count`   | integer      |                                                                                    |
-| `created_at`      | timestamp    |                                                                                    |
+| Column            | Type         | Notes                                                                                               |
+| ----------------- | ------------ | --------------------------------------------------------------------------------------------------- |
+| `id`              | uuid PK      |                                                                                                     |
+| `kind`            | enum         |                                                                                                     |
+| `competition_id`  | uuid FK      | Null for `test`, `discord_night`, or a `discord_game` outside any competition. `on delete cascade`. |
+| `dedupe_key`      | text, unique | Insert uses `on conflict do nothing`, except `discord_night`                                        |
+| `payload`         | jsonb        | Ids only. Text is built at send time.                                                               |
+| `send_after`      | timestamp    | `now()`, or an hour later for `discord_night`                                                       |
+| `sent_at`         | timestamp    | Set when claimed. Partial index on the null rows.                                                   |
+| `skip_reason`     | text, null   | Why a claimed row sent nothing                                                                      |
+| `recipient_count` | integer      |                                                                                                     |
+| `failure_count`   | integer      |                                                                                                     |
+| `created_at`      | timestamp    |                                                                                                     |
 
 Dedupe keys:
 
@@ -178,6 +178,7 @@ Dedupe keys:
 | Auto-assigned   | `auto_assign_review:{gameId}`                 |
 | Bracket matchup | `bracket_matchup:{matchId}:{teamId}:{teamId}` |
 | Discord post    | `discord_game:{gameId}`                       |
+| Nightly summary | `discord_night:{centerId}:{date}`             |
 
 ### Enqueue points
 
@@ -249,11 +250,12 @@ is one tag per game because a replacement can arrive silently, and each game sho
 A center and a competition can each have one Discord webhook, set on its admin page by anyone who
 manages it. The page has **Send a test**, and shows why the last post failed.
 
-| Webhook                     | Posts                                                | When                                      |
-| --------------------------- | ---------------------------------------------------- | ----------------------------------------- |
-| Center                      | Every game at the center, in or out of a competition | At ingest (`discord_game`)                |
-| Competition with matches    | Each game or Laserball match assigned to a match     | On assignment, with the `match_game` push |
-| Competition without matches | Every game in it                                     | At ingest (`discord_game`)                |
+| Webhook                     | Posts                                                | When                                                             |
+| --------------------------- | ---------------------------------------------------- | ---------------------------------------------------------------- |
+| Center                      | Every game at the center, in or out of a competition | At ingest (`discord_game`)                                       |
+| Center                      | A summary of each social night                       | An hour after the last social game is uploaded (`discord_night`) |
+| Competition with matches    | Each game or Laserball match assigned to a match     | On assignment, with the `match_game` push                        |
+| Competition without matches | Every game in it                                     | At ingest (`discord_game`)                                       |
 
 - **Competition webhooks post only while the competition is `active`,** like the pushes. With matches
   they wait for assignment, because only then are the teams known.
@@ -274,6 +276,18 @@ competition, round, match and game number go above it. Each side then shows its 
 colour in every game so far, and its match points (goals for Laserball). The card is built from
 Discord's components, because an embed has room for only one logo.
 Trios and duos name every team on the side, with the first one's logo.
+
+**Nightly summary.** Each social game, SM5 or Laserball, queues its center's summary for an hour
+after the upload, or puts back the one already waiting (`enqueueDiscordNight`).
+
+- **It covers what the nightly pages show:** one calendar date's games outside a competition, read
+  when it is sent. It links to `/nightly`, and to `/nightly-lb` if Laserball was played.
+- **It names three players:** the highest single-game MVP, the highest average MVP and the most medic
+  hits (all tied players, without guests, like the page). A Laserball-only night has just the link.
+- **Play past midnight** makes a second date with its own summary. The first one waits until the
+  center has been quiet for an hour too.
+- **A game uploaded after the summary was sent** queues it again, so a long break in a night, or an
+  afternoon and an evening session, gets two posts. The last one covers every game.
 
 **`discord_webhook`** holds `center_id` or `competition_id` (exactly one, each unique), `url` and
 `last_error`.

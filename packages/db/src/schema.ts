@@ -2247,6 +2247,7 @@ export const notificationKindEnum = pgEnum("notification_kind", [
   "auto_assign_review",
   "bracket_matchup",
   "discord_game",
+  "discord_night",
 ]);
 
 /** One browser on one device. The endpoint is a bearer secret: never log it. */
@@ -2283,7 +2284,7 @@ export const notificationOutbox = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     kind: notificationKindEnum("kind").notNull(),
-    // Null for a test send, and for a discord_game outside any competition.
+    // Null for a test send, a discord_night, and a discord_game outside any competition.
     competitionId: uuid("competition_id").references(() => competition.id, { onDelete: "cascade" }),
     dedupeKey: text("dedupe_key").notNull().unique(),
     // Ids only: the message text is built at send time.
@@ -2294,6 +2295,8 @@ export const notificationOutbox = pgTable(
         matchId?: string;
         lbMatchId?: string;
         forfeit?: boolean;
+        centerId?: string;
+        date?: string;
       }>()
       .notNull(),
     sendAfter: timestamp("send_after").notNull().defaultNow(),
