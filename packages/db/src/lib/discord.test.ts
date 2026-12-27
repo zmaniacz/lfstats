@@ -13,10 +13,24 @@ import {
   postDiscordWebhook,
   type DiscordGameInput,
   type DiscordMatchInput,
+  type DiscordMessage,
 } from "./discord";
 
 const siteUrl = "https://lfstats.com";
 const hookUrl = "https://discord.com/api/webhooks/123/abc-DEF_1";
+
+/** The one card's colour, and each block's text and logo. */
+function card(message: DiscordMessage) {
+  const [{ accent_color, components }] = message.components;
+  const blocks = components.flatMap((c): { text: string; logo: string | null }[] =>
+    c.type === 10
+      ? [{ text: c.content, logo: null }]
+      : c.type === 9
+        ? [{ text: c.components[0].content, logo: c.accessory.media.url }]
+        : [],
+  );
+  return { color: accent_color, blocks };
+}
 
 const firstGame: DiscordMatchInput = {
   siteUrl,
@@ -57,7 +71,7 @@ const finalGame: DiscordMatchInput = {
       ...firstGame.scoreboard.games,
       {
         label: "G2",
-        team1Score: 30000,
+        team1Score: 39000,
         team2Score: 31000,
         team1Colour: 2,
         team2Colour: 1,
@@ -92,39 +106,54 @@ test("only Discord webhook URLs are accepted, in canonical form", () => {
 });
 
 test("a first game names the game winner but no match winner", () => {
-  const [header, team1, team2] = discordMatchMessage(firstGame).embeds;
-  assert.equal(header.author?.name, "Summer League");
-  assert.equal(header.title, "Round 2 · Match 3 · Game 1");
-  assert.equal(header.url, "https://lfstats.com/games/4-19-20261102190000");
-  // Won on result, despite the lower score.
-  assert.equal(header.description, "**Ice\\_Cold** won Game 1");
-  assert.equal(header.color, 0xef4444);
-  assert.deepEqual(team1.thumbnail, { url: "https://img.test/ice" });
-  assert.equal(team2.thumbnail, undefined);
-  assert.equal(team2.color, 0x22c55e);
-  assert.deepEqual(
-    team1.fields?.map((f) => [f.name, f.value]),
-    [
-      ["Game 1", "🔴 **41,200** (W)"],
-      ["Match points", "**2**"],
-    ],
-  );
+  const { color, blocks } = card(discordMatchMessage(firstGame));
+  assert.equal(color, 0xef4444);
+  assert.deepEqual(blocks, [
+    {
+      text:
+        "-# [Summer League](https://lfstats.com/standings?competition=summer-league)" +
+        " · Round 2 · Match 3 · Game 1\n" +
+        // Won on result, despite the lower score.
+        "### [Ice\\_Cold won Game 1 but is behind by 3,800 points]" +
+        "(https://lfstats.com/games/4-19-20261102190000)",
+      logo: null,
+    },
+    {
+      text: "**Ice\\_Cold** · 2 match points\n🔴 Game 1: **41,200** (W)",
+      logo: "https://img.test/ice",
+    },
+    { text: "**Fire** · 0 match points\n🟢 Game 1: 45,000", logo: null },
+  ]);
+});
+
+test("a first game says how far ahead its winner is", () => {
+  const heading = (team1Score: number, winner: "team1" | "team2" | null) => {
+    const [game] = firstGame.scoreboard.games;
+    const scoreboard = { ...firstGame.scoreboard, games: [{ ...game, team1Score, winner }] };
+    return card(discordMatchMessage({ ...firstGame, scoreboard })).blocks[0].text.split("\n")[1];
+  };
+  assert.match(heading(46234, "team1"), /\[Ice\\_Cold won Game 1 and is ahead by \+1,234 points\]/);
+  assert.match(heading(44999, "team2"), /\[Fire won Game 1 and is ahead by \+1 point\]/);
+  assert.match(heading(45000, "team1"), /\[Ice\\_Cold won Game 1 and is level on points\]/);
+  assert.match(heading(45000, null), /\[Game 1 was a draw\]/);
 });
 
 test("a final game names the match winner, and follows the colour swap", () => {
-  const [header, team1, team2] = discordMatchMessage(finalGame).embeds;
-  assert.equal(header.description, "**Fire** won Game 2\n🏆 **Ice\\_Cold won the match**");
-  assert.equal(header.color, 0x22c55e);
-  assert.equal(team1.title, "🏆 Ice\\_Cold");
-  assert.equal(team1.color, 0x22c55e);
-  assert.equal(team2.color, 0xef4444);
-  assert.equal(team1.fields?.[0].value, "🔴 **41,200** (W)");
-  assert.equal(team1.fields?.[1].value, "🟢 30,000");
+  const { color, blocks } = card(discordMatchMessage(finalGame));
+  assert.deepEqual(blocks[0].text.split("\n").slice(1), [
+    "### [🏆 Ice\\_Cold won the match 4–2 by +4,200 points](https://lfstats.com/games/4-19-20261102190000)",
+    "Fire won Game 2",
+  ]);
+  assert.equal(color, 0x22c55e);
+  assert.equal(
+    blocks[1].text,
+    "**Ice\\_Cold** · 4 match points\n🔴 Game 1: **41,200** (W)\n🟢 Game 2: 39,000",
+  );
 });
 
 test("a forfeit says who forfeited", () => {
-  const [header] = discordMatchMessage({ ...firstGame, forfeit: true }).embeds;
-  assert.equal(header.description, "**Fire** forfeited Game 1 to **Ice\\_Cold**");
+  const { blocks } = card(discordMatchMessage({ ...firstGame, forfeit: true }));
+  assert.match(blocks[0].text, /\n### \[Fire forfeited Game 1 to Ice\\_Cold\]/);
 });
 
 test("a Laserball match is reported whole, with a tie", () => {
@@ -136,31 +165,31 @@ test("a Laserball match is reported whole, with a tie", () => {
     team2Colour: 12,
     winner: null,
   });
-  const [header, team1] = discordMatchMessage({
-    ...firstGame,
-    scoreboard: {
-      ...firstGame.scoreboard,
-      gameType: "lb",
-      games: [half("H1", 3, 2), half("OT1", 0, 1)],
-      latestIndex: -1,
-      winner: "draw",
-    },
-  }).embeds;
-  assert.equal(header.title, "Round 2 · Match 3");
-  assert.equal(header.description, "🤝 **Match tied**");
-  assert.deepEqual(
-    team1.fields?.map((f) => f.name),
-    ["Half 1", "Overtime 1", "Total goals"],
+  const { blocks } = card(
+    discordMatchMessage({
+      ...firstGame,
+      scoreboard: {
+        ...firstGame.scoreboard,
+        gameType: "lb",
+        team1: { names: ["Ice_Cold"], points: 3 },
+        team2: { names: ["Fire"], points: 3 },
+        games: [half("H1", 3, 2), half("OT1", 0, 1)],
+        latestIndex: -1,
+        winner: "draw",
+      },
+    }),
   );
+  assert.match(blocks[0].text, / · Round 2 · Match 3\n### \[🤝 Match tied 3–3\]/);
+  assert.equal(blocks[1].text, "**Ice\\_Cold** · 3 goals\n🔥 Half 1: 3\n🔥 Overtime 1: 0");
 });
 
 const socialGame: DiscordGameInput = {
   siteUrl,
   gameType: "sm5",
   gameSlug: "4-19-20261102190000",
-  description: null,
   centerName: "Loveland",
-  startedAt: "Nov 2, 7:00 pm",
+  startDate: "Nov 2",
+  startTime: "17:30",
   outcome: "elimination",
   competitionName: null,
   teams: [
@@ -170,24 +199,37 @@ const socialGame: DiscordGameInput = {
 };
 
 test("a game outside a match lists the winner first, by result", () => {
-  const [header, first, second] = discordGameMessage(socialGame).embeds;
-  assert.equal(header.description, "🏆 **Ice Team won** by elimination");
-  assert.equal(header.footer?.text, "Loveland · Nov 2, 7:00 pm");
-  assert.equal(header.author, undefined);
-  assert.equal(first.title, "🧊 Ice Team");
-  assert.equal(first.description, "**40,000**");
-  assert.equal(second.color, 0xdc2626);
+  const { color, blocks } = card(discordGameMessage(socialGame));
+  assert.equal(color, 0x3b82f6);
+  assert.deepEqual(
+    blocks.map((b) => b.text),
+    [
+      "### [SM5 - Game @ 17:30](https://lfstats.com/games/4-19-20261102190000)\n" +
+        "🏆 **Ice Team won** by elimination\n" +
+        "🧊 Ice Team: **40,000**\n" +
+        "🔥 Fire Team: **50,000**\n" +
+        "-# Loveland · Nov 2",
+    ],
+  );
 });
 
 test("messages stay inside Discord's limits and never ping", () => {
   const message = discordGameMessage({
     ...socialGame,
-    description: "x".repeat(400),
-    teams: Array.from({ length: 14 }, () => ({ ...socialGame.teams[0], name: "@everyone" })),
+    centerName: "x\n".repeat(400),
+    competitionName: "_".repeat(400),
+    teams: Array.from({ length: 14 }, () => ({ ...socialGame.teams[0], name: "_".repeat(400) })),
   });
-  assert.equal(message.embeds.length, 10);
-  assert.equal(message.embeds[0].title.length, 256);
+  const { text } = card(message).blocks[0];
+  assert.ok(text.length < 4000);
+  // Competition, heading, outcome, ten teams and the footer: line breaks in names are gone.
+  assert.equal(text.split("\n").length, 13);
   assert.deepEqual(message.allowed_mentions, { parse: [] });
+  const laserball = card(discordGameMessage({ ...socialGame, gameType: "lb" })).blocks[0].text;
+  assert.match(
+    laserball,
+    /^### \[Laserball - Game @ 17:30\]\(https:\/\/lfstats.com\/laserball\/games\//,
+  );
   assert.equal(escapeDiscordMarkdown("a_b*[c](d)"), "a\\_b\\*\\[c\\]\\(d\\)");
 });
 

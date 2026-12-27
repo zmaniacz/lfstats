@@ -43,23 +43,30 @@ export function normalizeDiscordWebhookUrl(input: string): string | null {
 // Messages
 // ---------------------------------------------------------------------------
 
-export type DiscordEmbed = {
-  author?: { name: string; url?: string };
-  title: string;
-  url?: string;
-  description?: string;
-  color?: number;
-  thumbnail?: { url: string };
-  fields?: { name: string; value: string; inline: boolean }[];
-  footer?: { text: string };
+/** The parts of Discord's component layout used here. Unlike an embed, it fits a logo per team. */
+type TextDisplay = { type: 10; content: string };
+type Section = {
+  type: 9;
+  components: TextDisplay[];
+  accessory: { type: 11; media: { url: string } };
+};
+type Separator = { type: 14 };
+export type DiscordCard = {
+  type: 17;
+  accent_color: number;
+  components: (TextDisplay | Section | Separator)[];
 };
 
 export type DiscordMessage = {
   username: string;
   avatar_url: string;
   allowed_mentions: { parse: [] };
-  embeds: DiscordEmbed[];
+  flags: number;
+  components: [DiscordCard];
 };
+
+/** Tells Discord the message is made of components, not embeds. */
+const IS_COMPONENTS_V2 = 1 << 15;
 
 /** Sidebar colour and emoji per `colour_enum`. The hexes follow TEAM_COLORS in the web app. */
 const TEAM_STYLES: Readonly<Record<number, { hex: number; emoji: string }>> = {
@@ -87,31 +94,44 @@ function teamStyle(colourEnum: number | undefined) {
   return (colourEnum === undefined ? undefined : TEAM_STYLES[colourEnum]) ?? NEUTRAL_STYLE;
 }
 
-/** Discord rejects the whole message if a title or author name is longer than this. */
-const MAX_TITLE = 256;
-/** Discord's limit is ten: a header and one per team. */
-const MAX_TEAM_EMBEDS = 9;
-
-function clip(text: string): string {
-  return text.length > MAX_TITLE ? `${text.slice(0, MAX_TITLE - 1)}…` : text;
-}
+/** Discord rejects a message with over 4,000 characters of text, so names and teams are capped. */
+const MAX_NAME = 100;
+const MAX_TEAMS = 10;
 
 /** Team names and descriptions are free text, so an underscore must not turn into italics. */
 export function escapeDiscordMarkdown(text: string): string {
   return text.replace(/[\\*_~`|>#[\]()]/g, "\\$&");
 }
 
+/** Free text made safe to put on one line of a message. */
+function plain(text: string): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  // Clipped before escaping, so a backslash is never cut off from what it escapes.
+  return escapeDiscordMarkdown(line.length > MAX_NAME ? `${line.slice(0, MAX_NAME - 1)}…` : line);
+}
+
 function formatScore(score: number | null): string {
   return score === null ? "—" : score.toLocaleString("en-US");
 }
 
-function discordMessage(siteUrl: string, embeds: DiscordEmbed[]): DiscordMessage {
+function textBlock(lines: (string | null)[]): TextDisplay {
+  return { type: 10, content: lines.filter((line) => line !== null).join("\n") };
+}
+
+const SEPARATOR: Separator = { type: 14 };
+
+function discordMessage(
+  siteUrl: string,
+  color: number,
+  components: DiscordCard["components"],
+): DiscordMessage {
   return {
     username: "LFstats",
     avatar_url: `${siteUrl}/icons/icon-512.png`,
     // A team called "@everyone" must not ping the server.
     allowed_mentions: { parse: [] },
-    embeds,
+    flags: IS_COMPONENTS_V2,
+    components: [{ type: 17, accent_color: color, components }],
   };
 }
 
@@ -126,99 +146,129 @@ export type DiscordMatchInput = {
   scoreboard: LiveMatchScoreboard;
 };
 
-/** A game added to a match: a header with the outcome, then a card per side in its colour. */
+function formatPoints(points: number): string {
+  return `${points.toLocaleString("en-US")} point${points === 1 ? "" : "s"}`;
+}
+
+/** What the game did to the match: who leads and by how much, or the final match score. */
+function matchHeading(
+  { scoreboard: s, forfeit }: DiscordMatchInput,
+  names: { team1: string; team2: string },
+  gameName: string | undefined,
+): { heading: string; detail: string | null } {
+  const isLb = s.gameType === "lb";
+  const latest = s.games[s.latestIndex];
+  // Team 1's lead in score over the whole match, which is what decides an SM5 match.
+  const lead = s.games.reduce((sum, g) => sum + (g.team1Score ?? 0) - (g.team2Score ?? 0), 0);
+
+  let game: string | null = null;
+  if (latest && gameName) {
+    if (!latest.winner) game = `${gameName} was a draw`;
+    else {
+      const loser = latest.winner === "team1" ? "team2" : "team1";
+      game = forfeit
+        ? `${names[loser]} forfeited ${gameName} to ${names[latest.winner]}`
+        : `${names[latest.winner]} won ${gameName}`;
+    }
+  }
+
+  if (s.winner === "team1" || s.winner === "team2") {
+    const loser = s.winner === "team1" ? "team2" : "team1";
+    // A Laserball match score is already the goals, so the difference would say nothing new.
+    const margin = isLb || lead === 0 ? "" : ` by +${formatPoints(Math.abs(lead))}`;
+    return {
+      heading: `🏆 ${names[s.winner]} won the match ${s[s.winner].points}–${s[loser].points}${margin}`,
+      detail: game,
+    };
+  }
+  if (s.winner === "draw") {
+    const drawn = isLb ? "Match tied" : "Match drawn";
+    return { heading: `🤝 ${drawn} ${s.team1.points}–${s.team2.points}`, detail: game };
+  }
+  if (!game) return { heading: `${names.team1} vs ${names.team2}`, detail: null };
+  if (forfeit || !latest?.winner) return { heading: game, detail: null };
+
+  // An elimination can win a game on the lower score, so the winner isn't always ahead.
+  const winnerLead = latest.winner === "team1" ? lead : -lead;
+  const standing =
+    winnerLead > 0
+      ? `is ahead by +${formatPoints(winnerLead)}`
+      : winnerLead < 0
+        ? `is behind by ${formatPoints(-winnerLead)}`
+        : "is level on points";
+  return { heading: `${game} ${winnerLead < 0 ? "but" : "and"} ${standing}`, detail: null };
+}
+
+/** A game added to a match: the outcome, then each side with its logo and scores. */
 export function discordMatchMessage(input: DiscordMatchInput): DiscordMessage {
   const { siteUrl, scoreboard: s } = input;
   const isLb = s.gameType === "lb";
   const names = {
-    team1: escapeDiscordMarkdown(s.team1.names.join(" & ")),
-    team2: escapeDiscordMarkdown(s.team2.names.join(" & ")),
+    team1: plain(s.team1.names.join(" & ")),
+    team2: plain(s.team2.names.join(" & ")),
   };
   // A Laserball match is reported whole, so it has no single latest game.
   const latest = s.games[s.latestIndex];
-  // Sides swap colours between games, so the cards take the newest game's.
+  // Sides swap colours between games, so the card takes the newest game's.
   const colours = latest ?? s.games.at(-1);
   const gameName = latest?.label.replace(/^G(\d+)$/, "Game $1");
 
-  const lines: string[] = [];
-  if (latest && gameName) {
-    if (!latest.winner) lines.push(`${gameName} was a draw`);
-    else {
-      const loser = latest.winner === "team1" ? "team2" : "team1";
-      lines.push(
-        input.forfeit
-          ? `**${names[loser]}** forfeited ${gameName} to **${names[latest.winner]}**`
-          : `**${names[latest.winner]}** won ${gameName}`,
-      );
-    }
-  }
-  if (s.winner === "team1" || s.winner === "team2") {
-    lines.push(`🏆 **${names[s.winner]} won the match**`);
-  } else if (s.winner === "draw") {
-    lines.push(isLb ? "🤝 **Match tied**" : "🤝 **Match drawn**");
-  }
+  const { heading, detail } = matchHeading(input, names, gameName);
 
   const highlight =
     s.winner === "team1" || s.winner === "team2" ? s.winner : (latest?.winner ?? null);
   const colourOf = (side: "team1" | "team2") =>
     side === "team1" ? colours?.team1Colour : colours?.team2Colour;
 
-  const sideEmbed = (side: "team1" | "team2"): DiscordEmbed => {
+  const sideBlock = (side: "team1" | "team2"): TextDisplay | Section => {
     const logoUrl = side === "team1" ? input.team1LogoUrl : input.team2LogoUrl;
-    return {
-      title: clip(`${s.winner === side ? "🏆 " : ""}${names[side]}`),
-      color: teamStyle(colourOf(side)).hex,
-      ...(logoUrl ? { thumbnail: { url: logoUrl } } : {}),
-      fields: [
-        ...s.games.map((g) => {
-          const colour = side === "team1" ? g.team1Colour : g.team2Colour;
-          const score = formatScore(side === "team1" ? g.team1Score : g.team2Score);
-          return {
-            name: g.label
-              .replace(/^G(\d+)$/, "Game $1")
-              .replace(/^H(\d+)$/, "Half $1")
-              .replace(/^OT(\d+)$/, "Overtime $1"),
-            value: `${teamStyle(colour).emoji} ${g.winner === side ? `**${score}** (W)` : score}`,
-            inline: true,
-          };
-        }),
-        {
-          name: isLb ? "Total goals" : "Match points",
-          value: `**${s[side].points}**`,
-          inline: true,
-        },
-      ],
-    };
+    const points = s[side].points;
+    const unit = isLb ? "goal" : "match point";
+    const text = textBlock([
+      `**${names[side]}** · ${points} ${unit}${points === 1 ? "" : "s"}`,
+      ...s.games.map((g) => {
+        const colour = side === "team1" ? g.team1Colour : g.team2Colour;
+        const score = formatScore(side === "team1" ? g.team1Score : g.team2Score);
+        const label = g.label
+          .replace(/^G(\d+)$/, "Game $1")
+          .replace(/^H(\d+)$/, "Half $1")
+          .replace(/^OT(\d+)$/, "Overtime $1");
+        return `${teamStyle(colour).emoji} ${label}: ${g.winner === side ? `**${score}** (W)` : score}`;
+      }),
+    ]);
+    return logoUrl
+      ? { type: 9, components: [text], accessory: { type: 11, media: { url: logoUrl } } }
+      : text;
   };
 
-  return discordMessage(siteUrl, [
-    {
-      author: {
-        name: clip(s.competitionName),
-        url: `${siteUrl}/standings?competition=${encodeURIComponent(input.competitionSlug)}`,
-      },
-      title: clip(
-        [escapeDiscordMarkdown(s.roundName), `Match ${s.matchNumber}`, gameName]
-          .filter(Boolean)
-          .join(" · "),
-      ),
-      url: `${siteUrl}${input.url}`,
-      ...(lines.length > 0 ? { description: lines.join("\n") } : {}),
-      color: highlight ? teamStyle(colourOf(highlight)).hex : NEUTRAL_STYLE.hex,
-    },
-    sideEmbed("team1"),
-    sideEmbed("team2"),
-  ]);
+  const context = [plain(s.roundName), `Match ${s.matchNumber}`, gameName]
+    .filter(Boolean)
+    .join(" · ");
+  const standingsUrl = `${siteUrl}/standings?competition=${encodeURIComponent(input.competitionSlug)}`;
+  return discordMessage(
+    siteUrl,
+    highlight ? teamStyle(colourOf(highlight)).hex : NEUTRAL_STYLE.hex,
+    [
+      textBlock([
+        `-# [${plain(s.competitionName)}](${standingsUrl}) · ${context}`,
+        `### [${heading}](${siteUrl}${input.url})`,
+        detail,
+      ]),
+      SEPARATOR,
+      sideBlock("team1"),
+      sideBlock("team2"),
+    ],
+  );
 }
 
 export type DiscordGameInput = {
   siteUrl: string;
   gameType: "sm5" | "lb";
   gameSlug: string;
-  description: string | null;
   centerName: string;
-  /** Center-local wall clock, already formatted by the database: "Dec 25, 7:40 pm". */
-  startedAt: string;
+  /** Center-local, already formatted by the database: "Dec 25" and "17:30". */
+  startDate: string;
+  startTime: string;
   outcome: string;
   competitionName: string | null;
   teams: {
@@ -230,7 +280,7 @@ export type DiscordGameInput = {
   }[];
 };
 
-/** A game outside a match: a header with the winner, then a card per team in its colour. */
+/** A game outside a match: the winner, then a line per team. */
 export function discordGameMessage(input: DiscordGameInput): DiscordMessage {
   const { siteUrl } = input;
   const isLb = input.gameType === "lb";
@@ -241,38 +291,34 @@ export function discordGameMessage(input: DiscordGameInput): DiscordMessage {
   );
   const winner = teams.find((t) => t.result === "win");
   const outcome = winner
-    ? `🏆 **${escapeDiscordMarkdown(winner.name)} won**` +
+    ? `🏆 **${plain(winner.name)} won**` +
       (input.outcome === "elimination" ? " by elimination" : "")
     : teams.some((t) => t.result === "draw")
       ? "🤝 **Draw**"
       : null;
 
-  return discordMessage(siteUrl, [
-    {
-      ...(input.competitionName ? { author: { name: clip(input.competitionName) } } : {}),
-      title: clip(
-        escapeDiscordMarkdown(input.description || (isLb ? "Laserball game" : "Space Marines 5")),
-      ),
-      url: `${siteUrl}${isLb ? "/laserball/games" : "/games"}/${input.gameSlug}`,
-      ...(outcome ? { description: outcome } : {}),
-      color: teamStyle(winner?.colourEnum).hex,
-      footer: { text: `${input.centerName} · ${input.startedAt}` },
-    },
-    ...teams.slice(0, MAX_TEAM_EMBEDS).map((t) => ({
-      title: clip(`${teamStyle(t.colourEnum).emoji} ${escapeDiscordMarkdown(t.name)}`),
-      description: `**${formatScore(t.score)}**${isLb ? (t.score === 1 ? " goal" : " goals") : ""}`,
-      color: teamStyle(t.colourEnum).hex,
-    })),
+  const title = `${isLb ? "Laserball" : "SM5"} - Game @ ${input.startTime}`;
+  const gameUrl = `${siteUrl}${isLb ? "/laserball/games" : "/games"}/${input.gameSlug}`;
+  return discordMessage(siteUrl, teamStyle(winner?.colourEnum).hex, [
+    textBlock([
+      input.competitionName ? `-# ${plain(input.competitionName)}` : null,
+      `### [${title}](${gameUrl})`,
+      outcome,
+      ...teams.slice(0, MAX_TEAMS).map((t) => {
+        const unit = isLb ? (t.score === 1 ? " goal" : " goals") : "";
+        return `${teamStyle(t.colourEnum).emoji} ${plain(t.name)}: **${formatScore(t.score)}**${unit}`;
+      }),
+      `-# ${plain(input.centerName)} · ${input.startDate}`,
+    ]),
   ]);
 }
 
 export function discordTestMessage(siteUrl: string, ownerName: string): DiscordMessage {
-  return discordMessage(siteUrl, [
-    {
-      title: "LFstats is connected",
-      description: `Game results for **${escapeDiscordMarkdown(ownerName)}** will be posted here.`,
-      color: 0x22c55e,
-    },
+  return discordMessage(siteUrl, 0x22c55e, [
+    textBlock([
+      "### LFstats is connected",
+      `Game results for **${plain(ownerName)}** will be posted here.`,
+    ]),
   ]);
 }
 
@@ -337,6 +383,8 @@ export async function postDiscordWebhook(
       const url = new URL(webhookUrl);
       // Makes Discord confirm the message was posted, rather than just accepted.
       url.searchParams.set("wait", "true");
+      // Without this, Discord ignores components from a webhook that no app owns.
+      url.searchParams.set("with_components", "true");
       response = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

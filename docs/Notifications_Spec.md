@@ -263,10 +263,14 @@ manages it. The page has **Send a test**, and shows why the last post failed.
 - **Not posted:** aborted games, and games over two days old at ingest, so a backlog doesn't flood a
   channel. The age limit doesn't apply to assigning a game to a match.
 
-**Layout** (`packages/db/src/lib/discord.ts`). A header embed links to the game and says who won.
-Then comes one embed per side, its sidebar in the team's colour. For a match, the header names the
-competition, round, match and game number, and who won the match once it is decided. Each side shows
-its logo, its score and colour in every game so far, and its match points (goals for Laserball).
+**Layout** (`packages/db/src/lib/discord.ts`). Each post is one card with a sidebar in the
+winner's colour and a title that links to the game page (the standings for a forfeit). A game
+outside a match is titled by its start time ("SM5 - Game @ 17:30"), then says who won. A match game
+is titled by what it did to the match: "X won Game 1 and is ahead by +1,234 points", then "X won the
+match 4–2 by +4,200 points", which is the match points and the difference in total score. The
+competition, round, match and game number go above it. Each side then shows its logo, its score and
+colour in every game so far, and its match points (goals for Laserball). The card is built from
+Discord's components, because an embed has room for only one logo.
 Trios and duos name every team on the side, with the first one's logo.
 
 **`discord_webhook`** holds `center_id` or `competition_id` (exactly one, each unique), `url` and
