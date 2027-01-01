@@ -10,7 +10,8 @@
  * daylight-saving-season game came out an hour late; some batches were imported another way
  * entirely. The printed header is the source of truth (docs/Legacy_Migration_PDF_Games.md).
  *
- * The PDFs are public at `https://lfstats-scorecards.s3.amazonaws.com/<pdf_id>.pdf`. The
+ * The PDFs are in a private bucket; `https://lfstats.com/scorecards/<pdf_id>.pdf/raw`
+ * redirects to a signed URL for each one. The
  * header can't be read from a partial download, so each PDF is fetched in full (~8 MB),
  * read with poppler's `pdftotext -raw` (must be on PATH), and deleted. Parsed headers are
  * cached as JSON lines, so an interrupted fetch resumes where it stopped.
@@ -39,7 +40,7 @@ import { promisify } from "node:util";
 import { sql } from "drizzle-orm";
 import { initDb } from "../client";
 import { parseHeaderTime } from "../lib/pdf-header-time";
-import { getLegacyPdfUrl } from "../lib/tdf";
+import { getLegacyPdfPath } from "../lib/tdf";
 
 const execFileAsync = promisify(execFile);
 
@@ -68,7 +69,7 @@ function loadCache(path: string): Map<string, CacheEntry> {
 }
 
 async function readPdf(pdfId: string, dir: string): Promise<CacheEntry> {
-  const res = await fetch(getLegacyPdfUrl(pdfId));
+  const res = await fetch(`https://lfstats.com${getLegacyPdfPath(pdfId)}/raw`);
   if (!res.ok) return { pdfId, printed: null, error: `HTTP ${res.status}` };
   const file = join(dir, `${pdfId}.pdf`);
   await writeFile(file, Buffer.from(await res.arrayBuffer()));

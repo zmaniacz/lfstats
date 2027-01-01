@@ -113,7 +113,7 @@ export type PdfGameDetail = {
   exclude: boolean;
   gameName: string | null;
   legacyType: string;
-  /** Key of the printed scorecard in the public bucket; null for 335 games that never had one. */
+  /** Key (without `.pdf`) of the printed scorecard in the private scorecards bucket; null for 335 games that never had one. */
   pdfId: string | null;
   /** Winner first, then by final score. */
   teams: PdfGameTeam[];
@@ -128,6 +128,23 @@ function legacyMvp(details: unknown): LegacyMvpComponent[] {
       value: Number(c?.value ?? 0),
     }))
     .filter((c) => Number.isFinite(c.value));
+}
+
+/** The game a printed scorecard belongs to, for the PDF viewer's heading. */
+export async function getPdfGameByPdfId(pdfId: string) {
+  const [g] = await db
+    .select({
+      slug: slugSql,
+      centerName: center.name,
+      startTime: game.startTime,
+      description: game.description,
+    })
+    .from(sm5PdfGame)
+    .innerJoin(game, eq(game.id, sm5PdfGame.gameId))
+    .innerJoin(center, eq(center.id, game.centerId))
+    .where(eq(sm5PdfGame.pdfId, pdfId))
+    .limit(1);
+  return g ?? null;
 }
 
 export async function getPdfGameDetailBySlug(slug: string): Promise<PdfGameDetail | null> {

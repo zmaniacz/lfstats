@@ -95,7 +95,7 @@ export default function AboutSM5Page() {
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <h1 className="text-2xl font-bold">About SM5</h1>
         <a
-          href="https://lfstats-scorecards.s3.amazonaws.com/2023-09-23-Laserforce-Official-Tournament-Rules.pdf"
+          href="/scorecards/2023-09-23-Laserforce-Official-Tournament-Rules.pdf"
           target="_blank"
           rel="noopener noreferrer"
           className="text-sm text-primary underline underline-offset-4"

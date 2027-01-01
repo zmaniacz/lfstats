@@ -87,7 +87,8 @@ pnpm --filter @lfstats/db fix-legacy-pdf-start-times --dry-run   # report the co
 pnpm --filter @lfstats/db fix-legacy-pdf-start-times --apply
 ```
 
-The PDFs are public at `https://lfstats-scorecards.s3.amazonaws.com/<pdf_id>.pdf`. Of the
+The PDFs are in a private bucket and viewable at `https://lfstats.com/scorecards/<pdf_id>.pdf`
+(see [build-and-deploy.md](build-and-deploy.md#scorecard-pdfs)). Of the
 7,152 games, 1,886 already matched and 4,725 were corrected: 4,542 by −1h, plus whole batches
 imported another way — Syracuse, Loveland and Auckland in January–February 2020 (+8h, 168),
 Syracuse on 5 July 2015 (−14h15m, 11) and four Carmichael games in August–September 2016 (+7h).

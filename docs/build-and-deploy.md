@@ -115,6 +115,8 @@ A function form that returns the full standalone config only during `PHASE_PRODU
   the variable, pictures are simply unavailable: uploads are refused and no URL is returned.
   `pnpm --filter web pictures:migrate` moved the pictures that were uploaded to the public bucket
   before this split (`apps/web/scripts/migrate-player-pictures.mts`).
+- **Scorecard PDFs** have their own private bucket and IAM user. See
+  [Scorecard PDFs](#scorecard-pdfs).
 - **Runner stage**: fresh `node:24-alpine`, copies only the standalone bundle, `.next/static`, and `public/` from the builder. Runs as a non-root `nextjs` user. `ENV HOSTNAME=0.0.0.0` and `ENV PORT=3000` so the standalone server binds where the published port can reach it.
 
 The runner stage doesn't inherit anything from the builder except the explicit `COPY`s, so build-time concerns (placeholder env vars, etc.) never leak into the final image.
@@ -226,7 +228,37 @@ Auth-related env vars: `AUTH_TRUST_HOST=true` and explicit `AUTH_URL=https://lfs
 
 ### `.env` (on the deploy host, never committed)
 
-Contains: `DB_PASSWORD`, `AUTH_SECRET`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, and the worker's `CHOMPER_AWS_REGION`, `CHOMPER_AWS_ACCESS_KEY_ID`, `CHOMPER_AWS_SECRET_ACCESS_KEY`, `CHOMPER_QUEUE_URL`, `INCOMING_BUCKET`, `ARCHIVE_BUCKET` and `ERROR_BUCKET`. Mode 660, owned by the runner user with the admin user added to the runner's group.
+Contains: `DB_PASSWORD`, `AUTH_SECRET`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `SCORECARDS_AWS_ACCESS_KEY_ID`, `SCORECARDS_AWS_SECRET_ACCESS_KEY`, and the worker's `CHOMPER_AWS_REGION`, `CHOMPER_AWS_ACCESS_KEY_ID`, `CHOMPER_AWS_SECRET_ACCESS_KEY`, `CHOMPER_QUEUE_URL`, `INCOMING_BUCKET`, `ARCHIVE_BUCKET` and `ERROR_BUCKET`. Mode 660, owned by the runner user with the admin user added to the runner's group.
+
+### Scorecard PDFs
+
+The printed scorecards of PDF-era games are in the `lfstats-scorecards` bucket (us-east-1, ~57 GB).
+Scrapers were downloading it directly, so nothing links to S3 any more:
+
+- `/scorecards/<file>.pdf` is the permanent, shareable URL. The page checks that the object exists,
+  then embeds a signed S3 URL that lasts an hour. The bytes go from S3 to the browser.
+- `/scorecards/<file>.pdf/raw` redirects to a freshly signed URL (the "Open PDF" button).
+- Both are `noindex` and `no-store`, and `robots.txt` disallows `/scorecards/`. `no-store` matters:
+  Cloudflare caches `.pdf` paths by default, so never add a cache rule that overrides it there.
+
+Runtime variables, in the host's `.env`:
+
+| Variable                           | Value                                      |
+| ---------------------------------- | ------------------------------------------ |
+| `SCORECARDS_AWS_ACCESS_KEY_ID`     | Required. Key of the dedicated IAM user    |
+| `SCORECARDS_AWS_SECRET_ACCESS_KEY` | Required                                   |
+| `SCORECARDS_BUCKET`                | Optional, defaults to `lfstats-scorecards` |
+| `SCORECARDS_REGION`                | Optional, defaults to `us-east-1`          |
+
+The IAM user needs only `s3:GetObject` on `arn:aws:s3:::lfstats-scorecards/*`. They are separate from
+the web app's `AWS_*` variables, which belong to the uploads and pictures user. Without the two keys
+every scorecard page is an error page, so set them before deploying the code that reads them.
+
+Without `s3:ListBucket`, S3 answers 403 both for a missing PDF and for a bad key. The site shows
+either as a 404 and logs a warning, so if _every_ scorecard is a 404, check the key.
+
+Anyone can still walk the viewer's URLs, and each page view costs a PDF download. If that becomes a
+problem, add a Cloudflare rate limiting rule on `/scorecards/*`: the site is already behind it.
 
 ---
 
