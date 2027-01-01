@@ -47,6 +47,14 @@ const config = (phase: string): NextConfig => {
             { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
           ],
         },
+        // The viewer embeds a URL that expires, and Cloudflare caches *.pdf paths by default.
+        {
+          source: "/scorecards/:path*",
+          headers: [
+            { key: "Cache-Control", value: "private, no-store" },
+            { key: "X-Robots-Tag", value: "noindex, nofollow" },
+          ],
+        },
       ];
     },
     // Old competition route tree → merged root pages. Unmatched query params

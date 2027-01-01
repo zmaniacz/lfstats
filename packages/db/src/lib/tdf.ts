@@ -8,9 +8,10 @@ export function getTdfArchiveUrl(tdfFilename: string): string {
   return `${TDF_ARCHIVE_BASE_URL}/${tdfFilename}`;
 }
 
-const LEGACY_PDF_BASE_URL = "https://lfstats-scorecards.s3.amazonaws.com";
-
-/** Public URL of a legacy PDF-era game's printed scorecard (`sm5_pdf_game.pdf_id`). */
-export function getLegacyPdfUrl(pdfId: string): string {
-  return `${LEGACY_PDF_BASE_URL}/${pdfId}.pdf`;
+/**
+ * Site path of the viewer for a legacy PDF-era game's printed scorecard
+ * (`sm5_pdf_game.pdf_id`). The bucket is private, so never link to S3 directly.
+ */
+export function getLegacyPdfPath(pdfId: string): string {
+  return `/scorecards/${pdfId}.pdf`;
 }

@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/empty";
 import { formatDateTime, formatGameName, formatMs, formatScore } from "@/lib/format";
 import { getTeamColor } from "@/lib/team-colors";
-import { getLegacyPdfUrl } from "@/lib/tdf";
+import { getLegacyPdfPath } from "@/lib/tdf";
 import type { PdfGameDetail as PdfGameDetailData } from "@lfstats/db";
 import { FileX, Info } from "lucide-react";
 
@@ -33,7 +33,7 @@ export function PdfGameDetail({ game }: { game: PdfGameDetailData }) {
         {game.pdfId && (
           <p className="text-muted-foreground text-sm">
             <a
-              href={getLegacyPdfUrl(game.pdfId)}
+              href={getLegacyPdfPath(game.pdfId)}
               className="hover:underline"
               target="_blank"
               rel="noopener noreferrer"
